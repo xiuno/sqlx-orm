@@ -5,16 +5,28 @@ use std::sync::RwLock;
 
 static POOL: RwLock<Option<Pool>> = RwLock::new(None);
 
+/// Connect to the database selected by the enabled backend feature.
+///
+/// The URL format is the same as in sqlx, for example `sqlite::memory:`,
+/// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(feature = "sqlite")]
 pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
     sqlx::SqlitePool::connect(url).await
 }
 
+/// Connect to the database selected by the enabled backend feature.
+///
+/// The URL format is the same as in sqlx, for example `sqlite::memory:`,
+/// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(all(feature = "mysql", not(feature = "sqlite")))]
 pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
     sqlx::MySqlPool::connect(url).await
 }
 
+/// Connect to the database selected by the enabled backend feature.
+///
+/// The URL format is the same as in sqlx, for example `sqlite::memory:`,
+/// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(all(feature = "postgres", not(any(feature = "sqlite", feature = "mysql"))))]
 pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
     sqlx::PgPool::connect(url).await
@@ -51,6 +63,10 @@ pub fn get_pool() -> Pool {
         .clone()
 }
 
+/// Execute a single SQL statement on the global pool.
+///
+/// Returns the number of affected rows. Use [`execute_script`] for multiple
+/// statements, or [`execute_with`] to pass a pool explicitly.
 pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
     let pool = get_pool();
     sqlx::query(sql)
@@ -60,6 +76,9 @@ pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
         .map_err(|e| SqlxOrmError::new(e, sql))
 }
 
+/// Execute a single SQL statement on the given pool.
+///
+/// Like [`execute`], but does not use the global pool.
 pub async fn execute_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
     sqlx::query(sql)
         .execute(pool)
@@ -68,12 +87,19 @@ pub async fn execute_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
         .map_err(|e| SqlxOrmError::new(e, sql))
 }
 
-/// If atomicity is required, please write it yourself in the script. `BEGIN; ... COMMIT;`
+/// Execute one or more SQL statements on the global pool.
+///
+/// The script is **not** wrapped in a transaction. Add `BEGIN; ... COMMIT;`
+/// yourself if the whole script must be atomic. Use [`execute_script_with`] to
+/// pass a pool explicitly.
 pub async fn execute_script(sql: &str) -> Result<u64, SqlxOrmError> {
     let pool = get_pool();
     execute_script_with(&pool, sql).await
 }
 
+/// Execute one or more SQL statements on the given pool.
+///
+/// Like [`execute_script`], but does not use the global pool.
 pub async fn execute_script_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
     sqlx::raw_sql(sql)
         .execute(pool)

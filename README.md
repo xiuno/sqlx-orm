@@ -13,6 +13,9 @@
     <a href="https://github.com/xiuno/sqlx-orm/blob/main/README.md">English</a>&nbsp;&nbsp;
     <a href="https://github.com/xiuno/sqlx-orm/blob/main/README-cn.md">简体中文</a>&nbsp;&nbsp;
 </p>
+
+[![crates.io](https://img.shields.io/crates/v/sqlx-orm.svg)](https://crates.io/crates/sqlx-orm)
+[![docs.rs](https://docs.rs/sqlx-orm/badge.svg)](https://docs.rs/sqlx-orm)
 </div>
 
 ## 1. Introduction

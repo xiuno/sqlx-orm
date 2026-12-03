@@ -4,6 +4,11 @@ use crate::db_types::{Pool, Transaction};
 use crate::error::SqlxOrmError;
 use crate::query::Query;
 
+/// An open transaction.
+///
+/// Prefer [`transaction`] or [`transaction_with`], which commit on success and
+/// roll back on error. Use [`Tx::begin`] / [`Tx::begin_with`] directly only
+/// when you need to control `commit` and `rollback` yourself.
 pub struct Tx {
     inner: Option<Transaction<'static>>,
 }
@@ -23,6 +28,7 @@ impl Tx {
         Ok(Tx { inner: Some(tx) })
     }
 
+    /// Run a query inside this transaction.
     pub fn db(&mut self, table: &str) -> TxQuery<'_> {
         TxQuery {
             query: Query::table(table),
@@ -35,11 +41,13 @@ impl Tx {
         self.inner.as_mut().expect("transaction already consumed")
     }
 
+    /// Commit the transaction.
     pub async fn commit(mut self) -> Result<(), SqlxOrmError> {
         let tx = self.inner.take().expect("transaction already consumed");
         tx.commit().await.map_err(SqlxOrmError::from)
     }
 
+    /// Roll back the transaction.
     pub async fn rollback(mut self) -> Result<(), SqlxOrmError> {
         let tx = self.inner.take().expect("transaction already consumed");
         tx.rollback().await.map_err(SqlxOrmError::from)
@@ -76,27 +84,35 @@ where
     Ok(result)
 }
 
+/// A [`Query`] bound to an open transaction.
+///
+/// Created by [`Tx::db`]; the methods mirror [`Query`], but run inside the
+/// transaction and return [`i64`] row ids where applicable.
 pub struct TxQuery<'a> {
     query: Query,
     tx: &'a mut Transaction<'static>,
 }
 
 impl<'a> TxQuery<'a> {
+    /// Set `col` to a bound value.
     pub fn set(mut self, col: &str, val: impl crate::types::IntoValue) -> Self {
         self.query = self.query.set(col, val);
         self
     }
 
+    /// Set `col` to a raw SQL expression.
     pub fn set_expr(mut self, col: &str, expr: &str) -> Self {
         self.query = self.query.set_expr(col, expr);
         self
     }
 
+    /// Add `col = value` to the `WHERE` clause.
     pub fn filter(mut self, col: &str, val: impl crate::types::IntoValue) -> Self {
         self.query = self.query.filter(col, val);
         self
     }
 
+    /// Add `col <op> value` to the `WHERE` clause.
     pub fn filter_op(
         mut self,
         col: &str,
@@ -107,66 +123,80 @@ impl<'a> TxQuery<'a> {
         self
     }
 
+    /// Add `col IN (...)` to the `WHERE` clause.
     pub fn filter_in(mut self, col: &str, vals: Vec<impl crate::types::IntoValue>) -> Self {
         self.query = self.query.filter_in(col, vals);
         self
     }
 
+    /// Add `col IS NULL` to the `WHERE` clause.
     pub fn filter_null(mut self, col: &str) -> Self {
         self.query = self.query.filter_null(col);
         self
     }
 
+    /// Add `col IS NOT NULL` to the `WHERE` clause.
     pub fn filter_not_null(mut self, col: &str) -> Self {
         self.query = self.query.filter_not_null(col);
         self
     }
 
+    /// Add a raw SQL fragment to the `WHERE` clause.
     pub fn filter_expr(mut self, expr: &str) -> Self {
         self.query = self.query.filter_expr(expr);
         self
     }
 
+    /// Add `ORDER BY col dir`.
     pub fn order_by(mut self, col: &str, dir: &str) -> Self {
         self.query = self.query.order_by(col, dir);
         self
     }
 
+    /// Skip the first `n` rows.
     pub fn offset(mut self, n: i64) -> Self {
         self.query = self.query.offset(n);
         self
     }
 
+    /// Return at most `n` rows.
     pub fn limit(mut self, n: i64) -> Self {
         self.query = self.query.limit(n);
         self
     }
 
+    /// Set `updated_at` to now on update if it was not set explicitly.
     pub fn auto_timestamps(mut self) -> Self {
         self.query = self.query.auto_updated_at();
         self
     }
 
+    /// Insert a row and return its generated primary key.
     pub async fn insert(self) -> Result<i64, SqlxOrmError> {
         self.query.insert_tx(self.tx).await
     }
 
+    /// Insert a row, ignoring conflicts; returns `0` if nothing was inserted.
     pub async fn insert_ignore(self) -> Result<i64, SqlxOrmError> {
         self.query.insert_ignore_tx(self.tx).await
     }
 
+    /// Update matching rows and return the number of affected rows.
     pub async fn update(self) -> Result<u64, SqlxOrmError> {
         self.query.update_tx(self.tx).await
     }
 
+    /// Delete matching rows and return the number of affected rows.
     pub async fn delete(self) -> Result<u64, SqlxOrmError> {
         self.query.delete_tx(self.tx).await
     }
 
+    /// Count matching rows.
     pub async fn count(self) -> Result<i64, SqlxOrmError> {
         self.query.count_tx(self.tx).await
     }
 
+    /// Fetch all matching rows. Alias of [`Query::fetch_all`].
     pub async fn get<T>(self) -> Result<Vec<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
@@ -174,6 +204,7 @@ impl<'a> TxQuery<'a> {
         self.query.fetch_all_tx(self.tx).await
     }
 
+    /// Fetch the first matching row. Alias of [`Query::fetch_one`].
     pub async fn first<T>(self) -> Result<Option<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
@@ -181,6 +212,7 @@ impl<'a> TxQuery<'a> {
         self.query.fetch_one_tx(self.tx).await
     }
 
+    /// Insert, or update on a conflict of `conflict_cols`; returns the row id.
     pub async fn upsert(self, conflict_cols: &[&str]) -> Result<i64, SqlxOrmError> {
         self.query.upsert_tx(self.tx, conflict_cols).await
     }

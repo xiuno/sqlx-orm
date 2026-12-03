@@ -4,6 +4,13 @@ use crate::error::SqlxOrmError;
 use crate::types::{IntoValue, SetValue, Value, Where};
 use chrono::Utc;
 
+/// A chainable query on a single table.
+///
+/// Create one with [`db`](crate::db) (global pool) or
+/// [`db_with`](crate::db_with) (explicit pool), then chain `set`, `filter`,
+/// `order_by`, ... and finish with a terminal method such as [`Query::insert`],
+/// [`Query::update`], [`Query::delete`], [`Query::fetch_one`] or
+/// [`Query::fetch_all`].
 #[derive(Debug, Clone)]
 pub struct Query {
     pool: Option<Pool>,
@@ -41,23 +48,34 @@ impl Query {
             .expect("Pool not set. Use db() or db_with() instead of db_tx()")
     }
 
-    // ... 其他 builder 方法保持不变 ...
+    /// Set `col` to a bound value.
+    ///
+    /// The value is sent as a parameter, never concatenated into the SQL.
     pub fn set(mut self, col: &str, val: impl IntoValue) -> Self {
         self.sets
             .push((col.to_owned(), SetValue::Bind(val.into_value())));
         self
     }
 
+    /// Set `col` to a raw SQL expression, for example `NOW()`.
+    ///
+    /// The expression is inserted into the SQL as-is, so never pass untrusted
+    /// input here.
     pub fn set_expr(mut self, col: &str, expr: &str) -> Self {
         self.sets
             .push((col.to_owned(), SetValue::Expr(expr.to_owned())));
         self
     }
 
+    /// Add `col = value` to the `WHERE` clause.
     pub fn filter(self, col: &str, val: impl IntoValue) -> Self {
         self.filter_op(col, "=", val)
     }
 
+    /// Add `col <op> value` to the `WHERE` clause.
+    ///
+    /// `op` is raw SQL (`"="`, `">"`, `"<="`, ...), so do not pass untrusted
+    /// input here.
     pub fn filter_op(mut self, col: &str, op: &'static str, val: impl IntoValue) -> Self {
         self.wheres.push(Where::Cmp {
             col: col.to_owned(),
@@ -67,6 +85,7 @@ impl Query {
         self
     }
 
+    /// Add `col IN (...)` to the `WHERE` clause.
     pub fn filter_in(mut self, col: &str, vals: Vec<impl IntoValue>) -> Self {
         let vals: Vec<Value> = vals.into_iter().map(|v| v.into_value()).collect();
         self.wheres.push(Where::In {
@@ -76,36 +95,46 @@ impl Query {
         self
     }
 
+    /// Add `col IS NULL` to the `WHERE` clause.
     pub fn filter_null(mut self, col: &str) -> Self {
         self.wheres.push(Where::IsNull(col.to_owned()));
         self
     }
 
+    /// Add `col IS NOT NULL` to the `WHERE` clause.
     pub fn filter_not_null(mut self, col: &str) -> Self {
         self.wheres.push(Where::IsNotNull(col.to_owned()));
         self
     }
 
+    /// Add a raw SQL fragment to the `WHERE` clause.
+    ///
+    /// Useful for conditions the builder does not cover. The fragment is
+    /// inserted as-is, so never pass untrusted input here.
     pub fn filter_expr(mut self, expr: &str) -> Self {
         self.wheres.push(Where::Expr(expr.to_owned()));
         self
     }
 
+    /// Add `ORDER BY col dir`; `dir` is uppercased, so `"asc"` works.
     pub fn order_by(mut self, col: &str, dir: &str) -> Self {
         self.order = Some((col.to_owned(), dir.to_uppercase()));
         self
     }
 
+    /// Skip the first `n` rows.
     pub fn offset(mut self, n: i64) -> Self {
         self.offset_val = Some(n);
         self
     }
 
+    /// Return at most `n` rows.
     pub fn limit(mut self, n: i64) -> Self {
         self.limit_val = Some(n);
         self
     }
 
+    /// Set `updated_at` to now on [`Query::update`] if it was not set explicitly.
     pub fn auto_updated_at(mut self) -> Self {
         self.auto_updated_at = true;
         self
@@ -191,6 +220,9 @@ impl Query {
         tail
     }
 
+    /// Render the `SELECT` statement this query would run.
+    ///
+    /// Only for debugging: bound values are not included.
     pub fn debug_sql(&self) -> Result<String, SqlxOrmError> {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
@@ -201,7 +233,7 @@ impl Query {
         ))
     }
 
-    // Pool 版本的方法
+    /// Insert a row and return its generated primary key.
     pub async fn insert(self) -> Result<i64, SqlxOrmError> {
         let pool = self.get_pool();
         let mut args = Arguments::default();
@@ -234,7 +266,7 @@ impl Query {
         }
     }
 
-    // Transaction
+    /// Insert a row inside an existing transaction and return its primary key.
     pub async fn insert_tx(self, tx: &mut Transaction<'_>) -> Result<i64, SqlxOrmError> {
         let mut args = Arguments::default();
         let (sql, _) = self.build_insert_sql(&mut args)?;
@@ -266,6 +298,9 @@ impl Query {
         }
     }
 
+    /// Insert a row, ignoring conflicts.
+    ///
+    /// Returns the new primary key, or `0` when the row was ignored.
     pub async fn insert_ignore(self) -> Result<i64, SqlxOrmError> {
         let pool = self.get_pool();
         let mut args = Arguments::default();
@@ -310,6 +345,9 @@ impl Query {
         }
     }
 
+    /// Insert a row inside an existing transaction, ignoring conflicts.
+    ///
+    /// Returns the new primary key, or `0` when the row was ignored.
     pub async fn insert_ignore_tx(self, tx: &mut Transaction<'_>) -> Result<i64, SqlxOrmError> {
         let mut args = Arguments::default();
         let (sql, _) = self.build_insert_ignore_sql(&mut args)?;
@@ -353,6 +391,9 @@ impl Query {
         }
     }
 
+    /// Update matching rows and return the number of affected rows.
+    ///
+    /// Without filters, **every** row in the table is updated.
     pub async fn update(mut self) -> Result<u64, SqlxOrmError> {
         if self.auto_updated_at {
             let has_updated_at = self.sets.iter().any(|(c, _)| c == "updated_at");
@@ -374,6 +415,7 @@ impl Query {
         Ok(result.rows_affected())
     }
 
+    /// Update matching rows inside an existing transaction.
     pub async fn update_tx(mut self, tx: &mut Transaction<'_>) -> Result<u64, SqlxOrmError> {
         if self.auto_updated_at {
             let has_updated_at = self.sets.iter().any(|(c, _)| c == "updated_at");
@@ -422,6 +464,9 @@ impl Query {
         ))
     }
 
+    /// Delete matching rows and return the number of affected rows.
+    ///
+    /// Without filters, **every** row in the table is deleted.
     pub async fn delete(self) -> Result<u64, SqlxOrmError> {
         let pool = self.get_pool();
         let mut args = Arguments::default();
@@ -434,6 +479,7 @@ impl Query {
         Ok(result.rows_affected())
     }
 
+    /// Delete matching rows inside an existing transaction.
     pub async fn delete_tx(self, tx: &mut Transaction<'_>) -> Result<u64, SqlxOrmError> {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
@@ -445,6 +491,7 @@ impl Query {
         Ok(result.rows_affected())
     }
 
+    /// Count matching rows.
     pub async fn count(self) -> Result<i64, SqlxOrmError> {
         let pool = self.get_pool();
         let mut args = Arguments::default();
@@ -459,6 +506,7 @@ impl Query {
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
+    /// Count matching rows inside an existing transaction.
     pub async fn count_tx(self, tx: &mut Transaction<'_>) -> Result<i64, SqlxOrmError> {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
@@ -472,6 +520,9 @@ impl Query {
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
+    /// Fetch all matching rows.
+    ///
+    /// `T` is usually a struct that derives [`sqlx::FromRow`].
     pub async fn fetch_all<T>(self) -> Result<Vec<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, Row> + Send + Unpin,
@@ -487,6 +538,7 @@ impl Query {
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
+    /// Fetch all matching rows inside an existing transaction.
     pub async fn fetch_all_tx<T>(self, tx: &mut Transaction<'_>) -> Result<Vec<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, Row> + Send + Unpin,
@@ -501,6 +553,9 @@ impl Query {
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
+    /// Fetch the first matching row, or `None` if nothing matches.
+    ///
+    /// `LIMIT 1` is added automatically unless [`Query::limit`] was called.
     pub async fn fetch_one<T>(mut self) -> Result<Option<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, Row> + Send + Unpin,
@@ -520,6 +575,7 @@ impl Query {
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
+    /// Fetch the first matching row inside an existing transaction.
     pub async fn fetch_one_tx<T>(
         mut self,
         tx: &mut Transaction<'_>,
@@ -541,6 +597,10 @@ impl Query {
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
+    /// Insert a row, or update it when `conflict_cols` conflict.
+    ///
+    /// Returns the number of affected rows. Use [`Query::upsert_tx`] inside a
+    /// transaction to get the row id instead.
     pub async fn upsert(self, conflict_cols: &[&str]) -> Result<u64, SqlxOrmError> {
         let pool = self.get_pool();
         let mut args = Arguments::default();
@@ -553,6 +613,8 @@ impl Query {
         Ok(result.rows_affected())
     }
 
+    /// Insert a row in an existing transaction, or update it when
+    /// `conflict_cols` conflict; returns the row id.
     pub async fn upsert_tx(
         self,
         tx: &mut Transaction<'_>,

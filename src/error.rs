@@ -3,9 +3,17 @@ use std::fmt;
 
 const SQL_PREVIEW_CHARS: usize = 500;
 
+/// Error returned by every fallible `sqlx-orm` operation.
+///
+/// It wraps the underlying [`sqlx::Error`] and keeps a preview of the SQL that
+/// failed, so the message points at the statement as well as the database
+/// error. Use [`SqlxOrmError::source`](std::error::Error::source) or the public
+/// [`source`](SqlxOrmError::source) field when you need the original error.
 #[derive(Debug)]
 pub struct SqlxOrmError {
+    /// The SQL statement that failed, truncated to a short preview.
     pub sql: String,
+    /// The underlying sqlx error.
     pub source: sqlx::Error,
 }
 
