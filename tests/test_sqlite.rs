@@ -330,7 +330,7 @@ async fn test_date_insert_and_query() {
 async fn test_date_filter() {
     let p = events_pool().await;
 
-    let dates = vec![
+    let dates = [
         NaiveDate::from_ymd_opt(2025, 1, 10).unwrap(),
         NaiveDate::from_ymd_opt(2025, 3, 20).unwrap(),
         NaiveDate::from_ymd_opt(2025, 6, 15).unwrap(),
