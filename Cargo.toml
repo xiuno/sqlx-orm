@@ -10,6 +10,11 @@ readme = "README.md"
 keywords = ["orm", "sqlx", "sqlite", "mysql", "postgres"]
 categories = ["database"]
 authors = ["axiuno <axiuno@gmail.com>"]
+exclude = [
+    "tests/**",
+    "AGENTS.md",
+    ".gitignore",
+]
 
 [features]
 default = ["sqlite"]
