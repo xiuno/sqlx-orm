@@ -1,5 +1,5 @@
 // src/lib.rs
-//! A small, readable ORM built on [`sqlx`].
+//! A small, readable ORM based on [`sqlx`].
 //!
 //! `sqlx-orm` is a thin layer over sqlx: [`Pool`], [`Row`], [`Transaction`] and
 //! the other database types are sqlx types, so raw sqlx is always one call
