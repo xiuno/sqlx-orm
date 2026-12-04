@@ -6,8 +6,8 @@ use chrono::Utc;
 
 /// A chainable query on a single table.
 ///
-/// Create one with [`db`](crate::db) (global pool) or
-/// [`db_with`](crate::db_with) (explicit pool), then chain `set`, `filter`,
+/// Create one with [`table`](crate::table) (global pool) or
+/// [`table_with`](crate::table_with) (explicit pool), then chain `set`, `filter`,
 /// `order_by`, ... and finish with a terminal method such as [`Query::insert`],
 /// [`Query::update`], [`Query::delete`], [`Query::fetch_one`] or
 /// [`Query::fetch_all`].
@@ -45,7 +45,7 @@ impl Query {
     fn get_pool(&self) -> &Pool {
         self.pool
             .as_ref()
-            .expect("Pool not set. Use db() or db_with() instead of db_tx()")
+            .expect("Pool not set. Use table() or table_with() to start a query.")
     }
 
     /// Set `col` to a bound value.

@@ -29,9 +29,9 @@ impl Tx {
     }
 
     /// Run a query inside this transaction.
-    pub fn db(&mut self, table: &str) -> TxQuery<'_> {
+    pub fn table(&mut self, name: &str) -> TxQuery<'_> {
         TxQuery {
-            query: Query::table(table),
+            query: Query::table(name),
             tx: self.inner.as_mut().expect("transaction already consumed"),
         }
     }
@@ -86,7 +86,7 @@ where
 
 /// A [`Query`] bound to an open transaction.
 ///
-/// Created by [`Tx::db`]; the methods mirror [`Query`], but run inside the
+/// Created by [`Tx::table`]; the methods mirror [`Query`], but run inside the
 /// transaction and return [`i64`] row ids where applicable.
 pub struct TxQuery<'a> {
     query: Query,

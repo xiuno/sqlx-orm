@@ -104,7 +104,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     // ------------------------------> 开始使用
 
     // 插入数据，返回自增主键。
-    let alice_id = orm::db("users")
+    let alice_id = orm::table("users")
         .set("name", "Alice")
         .set("age", 25)
         .set("email", "alice@example.com")
@@ -113,20 +113,20 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
         .await?;
 
     // 查询单条，返回 Option<T>。
-    let _alice: Option<User> = orm::db("users")
+    let _alice: Option<User> = orm::table("users")
         .filter("id", alice_id)
         .fetch_one()
         .await?;
 
     // 更新数据，返回影响的行数。
-    let _affected_rows = orm::db("users")
+    let _affected_rows = orm::table("users")
         .set("age", 26)
         .filter("id", alice_id)
         .update()
         .await?;
 
     // 查询列表。
-    let _adults: Vec<User> = orm::db("users")
+    let _adults: Vec<User> = orm::table("users")
         .filter_op("age", ">=", 18)
         .order_by("age", "ASC")
         .limit(10)
@@ -136,14 +136,14 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     // 事务：成功自动提交，出错自动回滚。
     let _user_id = orm::transaction(async |tx| {
         let id = tx
-            .db("users")
+            .table("users")
             .set("name", "Carol")
             .set("age", 31)
             .set("email", Option::<String>::None)
             .insert()
             .await?;
 
-        tx.db("users")
+        tx.table("users")
             .set("age", 32)
             .filter("id", id)
             .update()
@@ -154,7 +154,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     .await?;
 
     // 再插入一个用户，然后删除他。
-    let bob_id = orm::db("users")
+    let bob_id = orm::table("users")
         .set("name", "Bob")
         .set("age", 40)
         .set("email", Option::<String>::None)
@@ -162,14 +162,14 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
         .insert()
         .await?;
 
-    let _affected_rows = orm::db("users")
+    let _affected_rows = orm::table("users")
         .filter("id", bob_id)
         .delete()
         .await?;
 
     // 按时间类型过滤。
     let seven_days_ago = Utc::now() - Duration::days(7);
-    let _affected_rows = orm::db("users")
+    let _affected_rows = orm::table("users")
         .filter_op("created_at", "<", seven_days_ago)
         .delete()
         .await?;
@@ -317,7 +317,7 @@ async fn main() -> Result<(), sqlx::Error> {
 use sqlx_orm as orm;
 
 async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
-    let _count = orm::db_with(pool, "users").count().await?;
+    let _count = orm::table_with(pool, "users").count().await?;
 
     orm::execute_with(pool, "CREATE TABLE IF NOT EXISTS a (id INTEGER)").await?;
 
@@ -329,7 +329,7 @@ async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
     .await?;
 
     let _id = orm::transaction_with(pool, async |tx| {
-        tx.db("users").set("name", "Alice").insert().await
+        tx.table("users").set("name", "Alice").insert().await
     })
     .await?;
 
@@ -429,7 +429,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     .await?;
 
     // 插入
-    orm::db("users")
+    orm::table("users")
         .set("name", "Alice")
         .set("age", 25)
         .set("email", "alice@test.com")
@@ -437,14 +437,14 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
         .await?;
 
     // 更新
-    orm::db("users")
+    orm::table("users")
         .set("age", 26)
         .filter("name", "Alice")
         .update()
         .await?;
 
     // 查询
-    let _users: Vec<User> = orm::db("users")
+    let _users: Vec<User> = orm::table("users")
         .filter_op("age", ">", 20)
         .order_by("age", "ASC")
         .limit(10)

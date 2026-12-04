@@ -32,7 +32,7 @@ pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
     sqlx::PgPool::connect(url).await
 }
 
-/// Set or replace the global pool used by [`db`](crate::db), [`execute`] and
+/// Set or replace the global pool used by [`table`](crate::table), [`execute`] and
 /// friends.
 ///
 /// The last call wins. The previous pool, if any, is returned so the caller

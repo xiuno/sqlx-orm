@@ -21,7 +21,7 @@ async fn test1() {
     .unwrap();
 
     // Insert
-    let id = orm::db("users")
+    let id = orm::table("users")
         .set("name", "Alice")
         .set("age", 25)
         .insert()
@@ -36,7 +36,7 @@ async fn test1() {
         age: i32,
     }
 
-    let user: User = orm::db("users")
+    let user: User = orm::table("users")
         .filter("id", id)
         .fetch_one()
         .await

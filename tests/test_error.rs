@@ -15,13 +15,13 @@ async fn unique_violation_kind() {
     .await
     .unwrap();
 
-    orm::db_with(&pool, "users")
+    orm::table_with(&pool, "users")
         .set("email", "alice@example.com")
         .insert()
         .await
         .unwrap();
 
-    let err = orm::db_with(&pool, "users")
+    let err = orm::table_with(&pool, "users")
         .set("email", "alice@example.com")
         .insert()
         .await

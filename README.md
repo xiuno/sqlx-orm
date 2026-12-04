@@ -106,7 +106,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     // ------------------------------> Use it
 
     // Insert and return the generated primary key.
-    let alice_id = orm::db("users")
+    let alice_id = orm::table("users")
         .set("name", "Alice")
         .set("age", 25)
         .set("email", "alice@example.com")
@@ -115,20 +115,20 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
         .await?;
 
     // Fetch one row, returning Option<T>.
-    let _alice: Option<User> = orm::db("users")
+    let _alice: Option<User> = orm::table("users")
         .filter("id", alice_id)
         .fetch_one()
         .await?;
 
     // Update and return the number of affected rows.
-    let _affected_rows = orm::db("users")
+    let _affected_rows = orm::table("users")
         .set("age", 26)
         .filter("id", alice_id)
         .update()
         .await?;
 
     // Fetch a list.
-    let _adults: Vec<User> = orm::db("users")
+    let _adults: Vec<User> = orm::table("users")
         .filter_op("age", ">=", 18)
         .order_by("age", "ASC")
         .limit(10)
@@ -138,14 +138,14 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     // Transaction: commits on success, rolls back on error.
     let _user_id = orm::transaction(async |tx| {
         let id = tx
-            .db("users")
+            .table("users")
             .set("name", "Carol")
             .set("age", 31)
             .set("email", Option::<String>::None)
             .insert()
             .await?;
 
-        tx.db("users")
+        tx.table("users")
             .set("age", 32)
             .filter("id", id)
             .update()
@@ -156,7 +156,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     .await?;
 
     // Insert another user, then delete them.
-    let bob_id = orm::db("users")
+    let bob_id = orm::table("users")
         .set("name", "Bob")
         .set("age", 40)
         .set("email", Option::<String>::None)
@@ -164,14 +164,14 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
         .insert()
         .await?;
 
-    let _affected_rows = orm::db("users")
+    let _affected_rows = orm::table("users")
         .filter("id", bob_id)
         .delete()
         .await?;
 
     // Filter with a time value.
     let seven_days_ago = Utc::now() - Duration::days(7);
-    let _affected_rows = orm::db("users")
+    let _affected_rows = orm::table("users")
         .filter_op("created_at", "<", seven_days_ago)
         .delete()
         .await?;
@@ -321,7 +321,7 @@ If you have multiple pools, pass one explicitly. Methods that accept a pool usua
 use sqlx_orm as orm;
 
 async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
-    let _count = orm::db_with(pool, "users").count().await?;
+    let _count = orm::table_with(pool, "users").count().await?;
 
     orm::execute_with(pool, "CREATE TABLE IF NOT EXISTS a (id INTEGER)").await?;
 
@@ -333,7 +333,7 @@ async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
     .await?;
 
     let _id = orm::transaction_with(pool, async |tx| {
-        tx.db("users").set("name", "Alice").insert().await
+        tx.table("users").set("name", "Alice").insert().await
     })
     .await?;
 
@@ -433,7 +433,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
     .await?;
 
     // Insert
-    orm::db("users")
+    orm::table("users")
         .set("name", "Alice")
         .set("age", 25)
         .set("email", "alice@test.com")
@@ -441,14 +441,14 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
         .await?;
 
     // Update
-    orm::db("users")
+    orm::table("users")
         .set("age", 26)
         .filter("name", "Alice")
         .update()
         .await?;
 
     // Query
-    let _users: Vec<User> = orm::db("users")
+    let _users: Vec<User> = orm::table("users")
         .filter_op("age", ">", 20)
         .order_by("age", "ASC")
         .limit(10)

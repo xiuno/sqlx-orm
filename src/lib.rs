@@ -9,13 +9,13 @@
 //! ```rust
 //! # use sqlx_orm as orm;
 //! # async fn example(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
-//! let id = orm::db_with(pool, "users")
+//! let id = orm::table_with(pool, "users")
 //!     .set("name", "Alice")
 //!     .set("age", 25)
 //!     .insert()
 //!     .await?;
 //!
-//! let user = orm::db_with(pool, "users")
+//! let user = orm::table_with(pool, "users")
 //!     .filter("id", id)
 //!     .fetch_one::<User>()
 //!     .await?;
@@ -81,22 +81,22 @@
 //!     .await?;
 //!
 //!     // Insert; values are bound as parameters and the new id is returned.
-//!     let id = orm::db("users")
+//!     let id = orm::table("users")
 //!         .set("name", "Alice")
 //!         .set("age", 25)
 //!         .insert()
 //!         .await?;
 //!
 //!     // Fetch one row as `Option<T>`, or many as `Vec<T>`.
-//!     let alice: Option<User> = orm::db("users").filter("id", id).fetch_one().await?;
+//!     let alice: Option<User> = orm::table("users").filter("id", id).fetch_one().await?;
 //!     assert_eq!(alice.unwrap().name, "Alice");
 //!
 //!     // Update and delete return the number of affected rows.
-//!     orm::db("users").set("age", 26).filter("id", id).update().await?;
+//!     orm::table("users").set("age", 26).filter("id", id).update().await?;
 //!
 //!     // Transactions commit on success and roll back on error.
 //!     orm::transaction(async |tx| {
-//!         tx.db("users")
+//!         tx.table("users")
 //!             .set("name", "Bob")
 //!             .set("age", 30)
 //!             .insert()
@@ -113,7 +113,7 @@
 //!
 //! | Task | Methods |
 //! | --- | --- |
-//! | Entry points | [`db`], [`db_with`], [`connect`], [`set_global`] |
+//! | Entry points | [`table`], [`table_with`], [`connect`], [`set_global`] |
 //! | CRUD | [`Query::insert`], [`Query::insert_ignore`], [`Query::update`], [`Query::upsert`], [`Query::delete`], [`Query::count`], [`Query::fetch_one`], [`Query::fetch_all`] |
 //! | Filters | [`Query::filter`], [`Query::filter_op`], [`Query::filter_in`], [`Query::filter_null`], [`Query::filter_not_null`], [`Query::filter_expr`] |
 //! | Ordering | [`Query::order_by`], [`Query::limit`], [`Query::offset`] |
@@ -121,7 +121,7 @@
 //! | Transactions | [`transaction`], [`transaction_with`], [`Tx`] |
 //!
 //! Methods that use the global pool have a `_with` variant taking `&Pool`, for
-//! example [`db_with`], [`execute_with`] and [`transaction_with`].
+//! example [`table_with`], [`execute_with`] and [`transaction_with`].
 //!
 //! ## Features
 //!
@@ -157,13 +157,13 @@ pub use sqlx;
 ///
 /// # Panics
 ///
-/// Panics if [`set_global`] has never been called. Use [`db_with`] to pass a
+/// Panics if [`set_global`] has never been called. Use [`table_with`] to pass a
 /// pool explicitly.
-pub fn db(table: &str) -> Query {
+pub fn table(table: &str) -> Query {
     Query::table(table).with_pool(get_pool())
 }
 
 /// Start a query on `table` using an explicit pool.
-pub fn db_with(pool: &Pool, table: &str) -> Query {
+pub fn table_with(pool: &Pool, table: &str) -> Query {
     Query::table(table).with_pool(pool.clone())
 }

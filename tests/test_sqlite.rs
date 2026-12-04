@@ -2,7 +2,7 @@
 #![cfg(feature = "sqlite")]
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use sqlx_orm::sqlx::FromRow;
-use sqlx_orm::{self as orm, db_with};
+use sqlx_orm::{self as orm, table_with};
 
 mod helper;
 
@@ -51,7 +51,7 @@ async fn events_pool() -> orm::Pool {
 async fn test_insert_and_first() {
     let p = users_pool().await;
 
-    let id = db_with(&p, "users")
+    let id = table_with(&p, "users")
         .set("name", "Alice")
         .set("age", 25)
         .set("email", "alice@test.com")
@@ -61,7 +61,7 @@ async fn test_insert_and_first() {
 
     assert_eq!(id, 1);
 
-    let user: User = db_with(&p, "users")
+    let user: User = table_with(&p, "users")
         .filter("id", id)
         .fetch_one::<User>()
         .await
@@ -77,14 +77,14 @@ async fn test_insert_and_first() {
 async fn test_update() {
     let p = users_pool().await;
 
-    let id = db_with(&p, "users")
+    let id = table_with(&p, "users")
         .set("name", "Bob")
         .set("age", 30)
         .insert()
         .await
         .unwrap();
 
-    let affected = db_with(&p, "users")
+    let affected = table_with(&p, "users")
         .set("age", 31)
         .set("email", "bob@test.com")
         .filter("id", id)
@@ -94,7 +94,7 @@ async fn test_update() {
 
     assert_eq!(affected, 1);
 
-    let user: User = db_with(&p, "users")
+    let user: User = table_with(&p, "users")
         .filter("id", id)
         .fetch_one::<User>()
         .await
@@ -110,7 +110,7 @@ async fn test_upsert() {
 
     // sqlx_orm::set_global(p); // you can't use set_global() in unit testing
 
-    let affected = db_with(&p, "users")
+    let affected = table_with(&p, "users")
         .set("id", 1)
         .set("name", "Bob")
         .set("age", 30)
@@ -125,34 +125,34 @@ async fn test_upsert() {
 async fn test_delete_and_count() {
     let p = users_pool().await;
 
-    db_with(&p, "users")
+    table_with(&p, "users")
         .set("name", "A")
         .set("age", 1)
         .insert()
         .await
         .unwrap();
-    db_with(&p, "users")
+    table_with(&p, "users")
         .set("name", "B")
         .set("age", 2)
         .insert()
         .await
         .unwrap();
-    db_with(&p, "users")
+    table_with(&p, "users")
         .set("name", "C")
         .set("age", 3)
         .insert()
         .await
         .unwrap();
 
-    assert_eq!(db_with(&p, "users").count().await.unwrap(), 3);
+    assert_eq!(table_with(&p, "users").count().await.unwrap(), 3);
 
-    db_with(&p, "users")
+    table_with(&p, "users")
         .filter("name", "B")
         .delete()
         .await
         .unwrap();
 
-    assert_eq!(db_with(&p, "users").count().await.unwrap(), 2);
+    assert_eq!(table_with(&p, "users").count().await.unwrap(), 2);
 }
 
 #[tokio::test]
@@ -160,7 +160,7 @@ async fn test_get_with_conditions() {
     let p = users_pool().await;
 
     for i in 1..=5 {
-        db_with(&p, "users")
+        table_with(&p, "users")
             .set("name", format!("User{}", i))
             .set("age", i * 10)
             .insert()
@@ -168,7 +168,7 @@ async fn test_get_with_conditions() {
             .unwrap();
     }
 
-    let users: Vec<User> = db_with(&p, "users")
+    let users: Vec<User> = table_with(&p, "users")
         .filter_op("age", ">", 20)
         .order_by("age", "ASC")
         .fetch_all()
@@ -185,7 +185,7 @@ async fn test_filter_in() {
     let p = users_pool().await;
 
     for i in 1..=5 {
-        db_with(&p, "users")
+        table_with(&p, "users")
             .set("name", format!("U{}", i))
             .set("age", i)
             .insert()
@@ -193,7 +193,7 @@ async fn test_filter_in() {
             .unwrap();
     }
 
-    let users: Vec<User> = db_with(&p, "users")
+    let users: Vec<User> = table_with(&p, "users")
         .filter_in("age", vec![1, 3, 5])
         .order_by("age", "ASC")
         .fetch_all()
@@ -210,13 +210,13 @@ async fn test_filter_in() {
 async fn test_null_filter() {
     let p = users_pool().await;
 
-    db_with(&p, "users")
+    table_with(&p, "users")
         .set("name", "NoEmail")
         .set("age", 20)
         .insert()
         .await
         .unwrap();
-    db_with(&p, "users")
+    table_with(&p, "users")
         .set("name", "HasEmail")
         .set("age", 20)
         .set("email", "a@b.com")
@@ -224,7 +224,7 @@ async fn test_null_filter() {
         .await
         .unwrap();
 
-    let null: Vec<User> = db_with(&p, "users")
+    let null: Vec<User> = table_with(&p, "users")
         .filter_null("email")
         .fetch_all()
         .await
@@ -232,7 +232,7 @@ async fn test_null_filter() {
     assert_eq!(null.len(), 1);
     assert_eq!(null[0].name, "NoEmail");
 
-    let not_null: Vec<User> = db_with(&p, "users")
+    let not_null: Vec<User> = table_with(&p, "users")
         .filter_not_null("email")
         .fetch_all()
         .await
@@ -246,7 +246,7 @@ async fn test_limit_offset() {
     let p = users_pool().await;
 
     for i in 1..=10 {
-        db_with(&p, "users")
+        table_with(&p, "users")
             .set("name", format!("P{}", i))
             .set("age", i)
             .insert()
@@ -254,7 +254,7 @@ async fn test_limit_offset() {
             .unwrap();
     }
 
-    let page: Vec<User> = db_with(&p, "users")
+    let page: Vec<User> = table_with(&p, "users")
         .order_by("age", "ASC")
         .limit(3)
         .offset(2)
@@ -272,7 +272,7 @@ async fn test_option_null_insert() {
     let p = users_pool().await;
 
     let email: Option<&str> = None;
-    db_with(&p, "users")
+    table_with(&p, "users")
         .set("name", "Test")
         .set("age", 1)
         .set("email", email)
@@ -280,7 +280,7 @@ async fn test_option_null_insert() {
         .await
         .unwrap();
 
-    let user: User = db_with(&p, "users")
+    let user: User = table_with(&p, "users")
         .filter("name", "Test")
         .fetch_one::<User>()
         .await
@@ -302,7 +302,7 @@ async fn test_date_insert_and_query() {
         NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
     );
 
-    let id = db_with(&p, "events")
+    let id = table_with(&p, "events")
         .set("title", "Conference")
         .set("event_date", date)
         .set("event_time", time)
@@ -313,7 +313,7 @@ async fn test_date_insert_and_query() {
 
     assert_eq!(id, 1);
 
-    let event: Event = db_with(&p, "events")
+    let event: Event = table_with(&p, "events")
         .filter("id", id)
         .fetch_one::<Event>()
         .await
@@ -338,7 +338,7 @@ async fn test_date_filter() {
 
     for (i, date) in dates.iter().enumerate() {
         let created = NaiveDateTime::new(*date, NaiveTime::from_hms_opt(9, 0, 0).unwrap());
-        db_with(&p, "events")
+        table_with(&p, "events")
             .set("title", format!("Event{}", i + 1))
             .set("event_date", *date)
             .set("created_at", created)
@@ -348,7 +348,7 @@ async fn test_date_filter() {
     }
 
     // Filter by exact date
-    let events: Vec<Event> = db_with(&p, "events")
+    let events: Vec<Event> = table_with(&p, "events")
         .filter("event_date", NaiveDate::from_ymd_opt(2025, 3, 20).unwrap())
         .fetch_all()
         .await
@@ -359,7 +359,7 @@ async fn test_date_filter() {
 
     // Filter by date range
     let cutoff = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
-    let events: Vec<Event> = db_with(&p, "events")
+    let events: Vec<Event> = table_with(&p, "events")
         .filter_op("event_date", ">=", cutoff)
         .order_by("event_date", "ASC")
         .fetch_all()
@@ -389,7 +389,7 @@ async fn test_datetime_filter() {
     );
 
     for (i, dt) in [dt1, dt2, dt3].iter().enumerate() {
-        db_with(&p, "events")
+        table_with(&p, "events")
             .set("title", format!("Evt{}", i + 1))
             .set("event_date", dt.date())
             .set("created_at", *dt)
@@ -403,7 +403,7 @@ async fn test_datetime_filter() {
         NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
     );
 
-    let events: Vec<Event> = db_with(&p, "events")
+    let events: Vec<Event> = table_with(&p, "events")
         .filter_op("created_at", ">", cutoff)
         .order_by("created_at", "ASC")
         .fetch_all()
@@ -424,7 +424,7 @@ async fn test_optional_time_null() {
 
     // Insert without event_time (NULL)
     let time: Option<NaiveTime> = None;
-    db_with(&p, "events")
+    table_with(&p, "events")
         .set("title", "NoTime")
         .set("event_date", date)
         .set("event_time", time)
@@ -434,7 +434,7 @@ async fn test_optional_time_null() {
         .unwrap();
 
     // Insert with event_time
-    db_with(&p, "events")
+    table_with(&p, "events")
         .set("title", "WithTime")
         .set("event_date", date)
         .set("event_time", NaiveTime::from_hms_opt(18, 0, 0).unwrap())
@@ -443,7 +443,7 @@ async fn test_optional_time_null() {
         .await
         .unwrap();
 
-    let null_time: Vec<Event> = db_with(&p, "events")
+    let null_time: Vec<Event> = table_with(&p, "events")
         .filter_null("event_time")
         .fetch_all()
         .await
@@ -452,7 +452,7 @@ async fn test_optional_time_null() {
     assert_eq!(null_time[0].title, "NoTime");
     assert_eq!(null_time[0].event_time, None);
 
-    let has_time: Vec<Event> = db_with(&p, "events")
+    let has_time: Vec<Event> = table_with(&p, "events")
         .filter_not_null("event_time")
         .fetch_all()
         .await
@@ -472,7 +472,7 @@ async fn test_update_date() {
     let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
     let created = NaiveDateTime::new(date, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
 
-    let id = db_with(&p, "events")
+    let id = table_with(&p, "events")
         .set("title", "Original")
         .set("event_date", date)
         .set("created_at", created)
@@ -481,7 +481,7 @@ async fn test_update_date() {
         .unwrap();
 
     let new_date = NaiveDate::from_ymd_opt(2025, 12, 25).unwrap();
-    let affected = db_with(&p, "events")
+    let affected = table_with(&p, "events")
         .set("event_date", new_date)
         .filter("id", id)
         .update()
@@ -490,7 +490,7 @@ async fn test_update_date() {
 
     assert_eq!(affected, 1);
 
-    let event: Event = db_with(&p, "events")
+    let event: Event = table_with(&p, "events")
         .filter("id", id)
         .fetch_one::<Event>()
         .await
