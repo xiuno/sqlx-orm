@@ -34,7 +34,7 @@
 API 命名尽量简短一致。主要功能：
 
 - ✅ 链式操作，无需手写 SQL，没有多余的空行，代码紧凑清晰。
-- ✅ 常用 CRUD：`insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_optional()`, `fetch_all()`, `count()`
+- ✅ 常用 CRUD：`insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_all()`, `count()`
 - ✅ 支持时间类型过滤：`NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`
 - ✅ 支持过滤：`=`, `>`, `<`, `>=`, `<=`, `IN`, `IS NULL`, `IS NOT NULL`
 - ✅ 支持排序和分页：`filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`

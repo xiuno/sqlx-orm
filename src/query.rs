@@ -629,9 +629,9 @@ impl Query {
 
     /// Fetch the first matching row, or `None` if nothing matches.
     ///
-    /// Unlike sqlx's `fetch_one`, a missing row is `None` here rather than a
-    /// [`sqlx::Error::RowNotFound`]; [`Query::fetch_optional`] is an alias with
-    /// the same behavior.
+    /// sqlx's `fetch_one` returns [`sqlx::Error::RowNotFound`] when the query
+    /// matches nothing; this method returns `None` instead, so a missing row is
+    /// not an error.
     ///
     /// `LIMIT 1` is added automatically unless [`Query::limit`] was called.
     pub async fn fetch_one<T>(mut self) -> Result<Option<T>, SqlxOrmError>
@@ -651,14 +651,6 @@ impl Query {
             .fetch_optional(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
-    }
-
-    /// Alias of [`Query::fetch_one`]; returns `None` when no row matches.
-    pub async fn fetch_optional<T>(self) -> Result<Option<T>, SqlxOrmError>
-    where
-        T: for<'r> sqlx::FromRow<'r, Row> + Send + Unpin,
-    {
-        self.fetch_one().await
     }
 
     /// Fetch the first matching row inside an existing transaction.
