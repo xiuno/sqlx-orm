@@ -60,6 +60,12 @@ async fn test_all_postgres() {
     helper::truncate(&p, "users").await;
     test_option_null_insert(&p).await;
     helper::truncate(&p, "users").await;
+    test_upsert(&p).await;
+    helper::truncate(&p, "users").await;
+    test_upsert_tx(&p).await;
+    helper::truncate(&p, "users").await;
+    test_insert_ignore(&p).await;
+    helper::truncate(&p, "users").await;
 
     test_date_insert_and_query(&p).await;
     helper::truncate(&p, "events").await;
@@ -270,6 +276,76 @@ async fn test_option_null_insert(p: &orm::Pool) {
         .unwrap()
         .unwrap();
     assert_eq!(user.email, None);
+}
+
+async fn test_upsert(p: &orm::Pool) {
+    let id = table_with(p, "users")
+        .set("id", 1)
+        .set("name", "Bob")
+        .set("age", 30)
+        .upsert(&["id"])
+        .await
+        .unwrap();
+    assert_eq!(id, 1);
+
+    // Second upsert must update the same row and return the same id.
+    let id = table_with(p, "users")
+        .set("id", 1)
+        .set("name", "Bob2")
+        .set("age", 31)
+        .upsert(&["id"])
+        .await
+        .unwrap();
+    assert_eq!(id, 1);
+
+    let user: User = table_with(p, "users")
+        .filter("id", 1)
+        .fetch_one()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.name, "Bob2");
+    assert_eq!(user.age, 31);
+}
+
+async fn test_upsert_tx(p: &orm::Pool) {
+    let id = orm::transaction_with(p, async |tx| {
+        tx.table("users")
+            .set("id", 2)
+            .set("name", "InTx")
+            .set("age", 40)
+            .upsert(&["id"])
+            .await
+    })
+    .await
+    .unwrap();
+    assert_eq!(id, 2);
+
+    let count = table_with(p, "users").count().await.unwrap();
+    assert_eq!(count, 1);
+}
+
+async fn test_insert_ignore(p: &orm::Pool) {
+    let id = table_with(p, "users")
+        .set("id", 1)
+        .set("name", "Alice")
+        .set("age", 20)
+        .insert_ignore()
+        .await
+        .unwrap();
+    assert_eq!(id, 1);
+
+    let ignored = table_with(p, "users")
+        .set("id", 1)
+        .set("name", "Other")
+        .set("age", 30)
+        .insert_ignore()
+        .await
+        .unwrap();
+    assert_eq!(ignored, 0);
+
+    let count = table_with(p, "users").count().await.unwrap();
+    assert_eq!(count, 1);
 }
 
 async fn test_date_insert_and_query(p: &orm::Pool) {

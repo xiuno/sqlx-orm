@@ -236,7 +236,11 @@ mod tests {
             balance: i64,
         }
 
-        let user: Option<Balance> = table("users").filter("id", user_id).fetch_one().await.unwrap();
+        let user: Option<Balance> = table("users")
+            .filter("id", user_id)
+            .fetch_one()
+            .await
+            .unwrap();
 
         assert_eq!(user.unwrap().balance, 200);
     }

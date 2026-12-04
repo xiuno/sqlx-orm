@@ -18,7 +18,7 @@ fn database_url() -> String {
     #[cfg(all(feature = "mysql", not(feature = "sqlite")))]
     {
         std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "mysql://root:password@localhost:3306/sqlx_orm_test".to_string())
+            .unwrap_or_else(|_| "mysql://root:pass@localhost:3306/test_sqlx_orm".to_string())
     }
 
     #[cfg(all(feature = "postgres", not(any(feature = "sqlite", feature = "mysql"))))]

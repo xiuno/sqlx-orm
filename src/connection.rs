@@ -10,8 +10,10 @@ static POOL: RwLock<Option<Pool>> = RwLock::new(None);
 /// The URL format is the same as in sqlx, for example `sqlite::memory:`,
 /// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(feature = "sqlite")]
-pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    sqlx::SqlitePool::connect(url).await
+pub async fn connect(url: &str) -> Result<Pool, SqlxOrmError> {
+    sqlx::SqlitePool::connect(url)
+        .await
+        .map_err(SqlxOrmError::from)
 }
 
 /// Connect to the database selected by the enabled backend feature.
@@ -19,8 +21,10 @@ pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
 /// The URL format is the same as in sqlx, for example `sqlite::memory:`,
 /// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(all(feature = "mysql", not(feature = "sqlite")))]
-pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    sqlx::MySqlPool::connect(url).await
+pub async fn connect(url: &str) -> Result<Pool, SqlxOrmError> {
+    sqlx::MySqlPool::connect(url)
+        .await
+        .map_err(SqlxOrmError::from)
 }
 
 /// Connect to the database selected by the enabled backend feature.
@@ -28,8 +32,8 @@ pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
 /// The URL format is the same as in sqlx, for example `sqlite::memory:`,
 /// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(all(feature = "postgres", not(any(feature = "sqlite", feature = "mysql"))))]
-pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    sqlx::PgPool::connect(url).await
+pub async fn connect(url: &str) -> Result<Pool, SqlxOrmError> {
+    sqlx::PgPool::connect(url).await.map_err(SqlxOrmError::from)
 }
 
 /// Set or replace the global pool used by [`table`](crate::table), [`execute`] and
@@ -67,6 +71,8 @@ pub fn get_pool() -> Pool {
 ///
 /// Returns the number of affected rows. Use [`execute_script`] for multiple
 /// statements, or [`execute_with`] to pass a pool explicitly.
+///
+/// Never build the statement from untrusted input.
 pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
     let pool = get_pool();
     sqlx::query(sql)
@@ -92,6 +98,8 @@ pub async fn execute_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
 /// The script is **not** wrapped in a transaction. Add `BEGIN; ... COMMIT;`
 /// yourself if the whole script must be atomic. Use [`execute_script_with`] to
 /// pass a pool explicitly.
+///
+/// Like [`execute`], the script is treated as trusted SQL.
 pub async fn execute_script(sql: &str) -> Result<u64, SqlxOrmError> {
     let pool = get_pool();
     execute_script_with(&pool, sql).await

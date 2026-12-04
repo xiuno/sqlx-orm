@@ -34,7 +34,7 @@
 API 命名尽量简短一致。主要功能：
 
 - ✅ 链式操作，无需手写 SQL，没有多余的空行，代码紧凑清晰。
-- ✅ 常用 CRUD：`insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_all()`, `count()`
+- ✅ 常用 CRUD：`insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_optional()`, `fetch_all()`, `count()`
 - ✅ 支持时间类型过滤：`NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`
 - ✅ 支持过滤：`=`, `>`, `<`, `>=`, `<=`, `IN`, `IS NULL`, `IS NOT NULL`
 - ✅ 支持排序和分页：`filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`
@@ -44,10 +44,16 @@ API 命名尽量简短一致。主要功能：
 - ✅ 参数绑定：`.set()` 通过占位符绑定值，不做字符串拼接
 - ✅ 各功能都有测试覆盖
 
+`insert_ignore()` 只忽略主键/唯一键冲突并返回 `0`，原有行保持不变；其它约束错误（例如 `NOT NULL`）在三个后端上都会照常报错。
+
+`insert()`、`insert_ignore()`、`upsert()` 和 `upsert_tx()` 都以 `i64` 返回行 id。
+
 # 二、用法
 ### SQLite
 
-同时引入 `sqlx` 和 `sqlx-orm`。`sqlx` 有 0.8 和 0.9 两个大版本，需要和 `sqlx-orm` 的大版本对齐。
+同时引入 `sqlx` 和 `sqlx-orm`。两者版本保持同步：`sqlx-orm` 0.8.x 对应 sqlx 0.8.x。升级时两个一起改，并确认最终只链接了一份 sqlx —— `cargo tree -i sqlx` 应该只输出一个 0.8.x 的依赖树，而不是两个版本各一棵。
+
+`sqlx-orm` 0.8 要求 Rust 1.85 或更高版本（即 sqlx 0.8 的 MSRV）。
 
 `sqlx-orm` 的数据库后端 feature 有 `sqlite`、`mysql`、`postgres`，但**一次只能启用一个后端**。默认启用的是 `sqlite`；使用 MySQL 或 PostgreSQL 时必须加 `default-features = false`，否则默认的 `sqlite` 会和目标后端同时启用，导致编译失败。
 
@@ -180,7 +186,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ### MySQL
 
-连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 MySQL 语法（例如自增主键使用 `AUTO_INCREMENT`）。
+连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 MySQL 语法（例如自增主键使用 `AUTO_INCREMENT`）。`insert()`、`insert_ignore()`、`upsert()` 和 `upsert_tx()` 返回生成的行 id；如果你显式指定了自增值，MySQL 的 `LAST_INSERT_ID()` 会返回 `0`，所以建议让 MySQL 生成 id。
 
 **1. 添加依赖**
 
@@ -190,6 +196,8 @@ sqlx = "0.8"
 sqlx-orm = { version = "0.8", default-features = false, features = ["mysql"] }
 tokio = { version = "1", features = ["full"] }
 ```
+
+MySQL 8 默认使用 `caching_sha2_password` 认证。在**非 TLS** 连接下，sqlx 需要用 RSA 加密密码；`sqlx-orm` 的 `mysql` feature 已经帮你打开了 sqlx 的 `mysql-rsa`，开箱即用，不需要再给自己的 `sqlx` 依赖加 feature。
 
 **2. 启动 MySQL（Docker）**
 
@@ -221,7 +229,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ### PostgreSQL
 
-连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 PostgreSQL 语法。`insert()` 和 `upsert_tx()` 以 `i64` 返回主键，因此自增主键建议使用 `BIGSERIAL`；如果使用 `SERIAL`（INT4），需要自行处理 `int4` 到 `i64` 的转换。
+连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 PostgreSQL 语法。`insert()`、`insert_ignore()`、`upsert()` 和 `upsert_tx()` 都以 `i64` 返回主键，因此自增主键建议使用 `BIGSERIAL`；如果使用 `SERIAL`（INT4），需要自行处理 `int4` 到 `i64` 的转换。
 
 **1. 添加依赖**
 

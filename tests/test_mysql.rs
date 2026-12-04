@@ -60,6 +60,12 @@ async fn test_all_mysql() {
     helper::truncate(&p, "users").await;
     test_option_null_insert_impl(&p).await;
     helper::truncate(&p, "users").await;
+    test_upsert_impl(&p).await;
+    helper::truncate(&p, "users").await;
+    test_upsert_tx_impl(&p).await;
+    helper::truncate(&p, "users").await;
+    test_insert_ignore_impl(&p).await;
+    helper::truncate(&p, "users").await;
 
     // ── Date/Time tests ─────────────────────────────────────────
     test_date_insert_and_query_impl(&p).await;
@@ -273,6 +279,74 @@ async fn test_option_null_insert_impl(p: &orm::Pool) {
         .unwrap()
         .unwrap();
     assert_eq!(user.email, None);
+}
+
+async fn test_upsert_impl(p: &orm::Pool) {
+    // Let MySQL generate the id: LAST_INSERT_ID() is 0 for explicit values.
+    let id = table_with(p, "users")
+        .set("name", "Bob")
+        .set("age", 30)
+        .upsert(&["id"])
+        .await
+        .unwrap();
+    assert!(id > 0);
+
+    // Second upsert must update the same row and return the same id.
+    let updated = table_with(p, "users")
+        .set("id", id)
+        .set("name", "Bob2")
+        .set("age", 31)
+        .upsert(&["id"])
+        .await
+        .unwrap();
+    assert_eq!(updated, id);
+
+    let user: User = table_with(p, "users")
+        .filter("id", id)
+        .fetch_one()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.name, "Bob2");
+    assert_eq!(user.age, 31);
+}
+
+async fn test_upsert_tx_impl(p: &orm::Pool) {
+    let id = orm::transaction_with(p, async |tx| {
+        tx.table("users")
+            .set("name", "InTx")
+            .set("age", 40)
+            .upsert(&["id"])
+            .await
+    })
+    .await
+    .unwrap();
+    assert!(id > 0);
+
+    let count = table_with(p, "users").count().await.unwrap();
+    assert_eq!(count, 1);
+}
+
+async fn test_insert_ignore_impl(p: &orm::Pool) {
+    let id = table_with(p, "users")
+        .set("name", "Alice")
+        .set("age", 20)
+        .insert_ignore()
+        .await
+        .unwrap();
+    assert!(id > 0);
+
+    let ignored = table_with(p, "users")
+        .set("id", id)
+        .set("name", "Other")
+        .set("age", 30)
+        .insert_ignore()
+        .await
+        .unwrap();
+    assert_eq!(ignored, 0);
+
+    let count = table_with(p, "users").count().await.unwrap();
+    assert_eq!(count, 1);
 }
 
 // ─── Date/Time tests ────────────────────────────────────────────────

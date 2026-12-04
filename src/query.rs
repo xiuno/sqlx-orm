@@ -1,8 +1,13 @@
 // src/query.rs
 use crate::db_types::{Arguments, Pool, Row, Transaction};
 use crate::error::SqlxOrmError;
-use crate::types::{IntoValue, SetValue, Value, Where};
-use chrono::Utc;
+use crate::types::{IntoValue, NullType, SetValue, Value, Where};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+
+/// Build an error for a query the builder cannot express as valid SQL.
+fn builder_error(msg: &str) -> SqlxOrmError {
+    SqlxOrmError::new(sqlx::Error::InvalidArgument(msg.to_owned()), "")
+}
 
 /// A chainable query on a single table.
 ///
@@ -68,6 +73,8 @@ impl Query {
     }
 
     /// Add `col = value` to the `WHERE` clause.
+    ///
+    /// Binding `None` produces `col IS NULL`, not `col = NULL`.
     pub fn filter(self, col: &str, val: impl IntoValue) -> Self {
         self.filter_op(col, "=", val)
     }
@@ -77,11 +84,8 @@ impl Query {
     /// `op` is raw SQL (`"="`, `">"`, `"<="`, ...), so do not pass untrusted
     /// input here.
     pub fn filter_op(mut self, col: &str, op: &'static str, val: impl IntoValue) -> Self {
-        self.wheres.push(Where::Cmp {
-            col: col.to_owned(),
-            op,
-            val: val.into_value(),
-        });
+        self.wheres
+            .push(Where::cmp(col.to_owned(), op, val.into_value()));
         self
     }
 
@@ -144,6 +148,16 @@ impl Query {
         use sqlx::Arguments;
         let result = match val {
             Value::Null => args.add(Option::<String>::None),
+            Value::TypedNull(kind) => match kind {
+                NullType::Bool => args.add(Option::<bool>::None),
+                NullType::Int => args.add(Option::<i64>::None),
+                NullType::Float => args.add(Option::<f64>::None),
+                NullType::Text => args.add(Option::<String>::None),
+                NullType::Date => args.add(Option::<NaiveDate>::None),
+                NullType::Time => args.add(Option::<NaiveTime>::None),
+                NullType::NaiveDateTime => args.add(Option::<NaiveDateTime>::None),
+                NullType::DateTimeUtc => args.add(Option::<DateTime<Utc>>::None),
+            },
             Value::Bool(b) => args.add(*b),
             Value::Int(i) => args.add(*i),
             Value::Float(f) => args.add(*f),
@@ -188,6 +202,11 @@ impl Query {
                 Where::IsNotNull(col) => {
                     parts.push(format!("{} IS NOT NULL", col));
                 }
+                Where::In { col, vals } if vals.is_empty() => {
+                    // `col IN ()` is invalid on MySQL and PostgreSQL; an empty
+                    // list simply matches no rows.
+                    parts.push("1 = 0".to_owned());
+                }
                 Where::In { col, vals } => {
                     let mut placeholders = Vec::with_capacity(vals.len());
                     for v in vals {
@@ -211,19 +230,32 @@ impl Query {
         if let Some((ref col, ref dir)) = self.order {
             tail.push_str(&format!(" ORDER BY {} {}", col, dir));
         }
-        if let Some(n) = self.limit_val {
-            tail.push_str(&format!(" LIMIT {}", n));
-        }
-        if let Some(n) = self.offset_val {
-            tail.push_str(&format!(" OFFSET {}", n));
+        match (self.limit_val, self.offset_val) {
+            (Some(limit), Some(offset)) => {
+                tail.push_str(&format!(" LIMIT {} OFFSET {}", limit, offset));
+            }
+            (Some(limit), None) => {
+                tail.push_str(&format!(" LIMIT {}", limit));
+            }
+            (None, Some(offset)) => {
+                // SQLite and MySQL reject a bare OFFSET; PostgreSQL accepts it.
+                #[cfg(feature = "sqlite")]
+                tail.push_str(&format!(" LIMIT -1 OFFSET {}", offset));
+                #[cfg(feature = "mysql")]
+                tail.push_str(&format!(" LIMIT 18446744073709551615 OFFSET {}", offset));
+                #[cfg(feature = "postgres")]
+                tail.push_str(&format!(" OFFSET {}", offset));
+            }
+            (None, None) => {}
         }
         tail
     }
 
     /// Render the `SELECT` statement this query would run.
     ///
-    /// Only for debugging: bound values are not included.
-    pub fn debug_sql(&self) -> Result<String, SqlxOrmError> {
+    /// Only for debugging: bound values are not included, and `set`/`upsert`
+    /// values are ignored because the rendered statement is always a `SELECT`.
+    pub fn debug_select(&self) -> Result<String, SqlxOrmError> {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
@@ -233,7 +265,15 @@ impl Query {
         ))
     }
 
+    /// Deprecated alias of [`Query::debug_select`].
+    #[deprecated(note = "renamed to `debug_select`")]
+    pub fn debug_sql(&self) -> Result<String, SqlxOrmError> {
+        self.debug_select()
+    }
+
     /// Insert a row and return its generated primary key.
+    ///
+    /// On PostgreSQL the primary key column must be named `id`.
     pub async fn insert(self) -> Result<i64, SqlxOrmError> {
         let pool = self.get_pool();
         let mut args = Arguments::default();
@@ -242,7 +282,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sql.as_str(), args)
                 .fetch_one(pool)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -251,7 +291,7 @@ impl Query {
         }
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sql.as_str(), args)
                 .execute(pool)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -267,6 +307,8 @@ impl Query {
     }
 
     /// Insert a row inside an existing transaction and return its primary key.
+    ///
+    /// On PostgreSQL the primary key column must be named `id`.
     pub async fn insert_tx(self, tx: &mut Transaction<'_>) -> Result<i64, SqlxOrmError> {
         let mut args = Arguments::default();
         let (sql, _) = self.build_insert_sql(&mut args)?;
@@ -274,7 +316,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sql.as_str(), args)
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -283,7 +325,7 @@ impl Query {
         }
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sql.as_str(), args)
                 .execute(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -298,19 +340,20 @@ impl Query {
         }
     }
 
-    /// Insert a row, ignoring conflicts.
+    /// Insert a row, ignoring unique-key conflicts.
     ///
-    /// Returns the new primary key, or `0` when the row was ignored.
+    /// A primary-key or unique-key conflict is ignored and `0` is returned.
+    /// Other constraint errors (NOT NULL, CHECK, ...) still fail on every
+    /// backend. On PostgreSQL the primary key column must be named `id`.
     pub async fn insert_ignore(self) -> Result<i64, SqlxOrmError> {
-        let pool = self.get_pool();
         let mut args = Arguments::default();
         let (sql, _) = self.build_insert_ignore_sql(&mut args)?;
 
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
-                .fetch_optional(pool)
+            let row = sqlx::query_with(sql.as_str(), args)
+                .fetch_optional(self.get_pool())
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
 
@@ -324,28 +367,44 @@ impl Query {
 
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
-                .execute(pool)
-                .await
-                .map_err(|e| SqlxOrmError::new(e, &sql))?;
-
-            if result.rows_affected() == 0 {
-                return Ok(0);
-            }
-
             #[cfg(feature = "sqlite")]
             {
+                let result = sqlx::query_with(sql.as_str(), args)
+                    .execute(self.get_pool())
+                    .await
+                    .map_err(|e| SqlxOrmError::new(e, &sql))?;
+
+                if result.rows_affected() == 0 {
+                    return Ok(0);
+                }
                 Ok(result.last_insert_rowid())
             }
 
             #[cfg(feature = "mysql")]
             {
+                let mut conn = self
+                    .get_pool()
+                    .acquire()
+                    .await
+                    .map_err(SqlxOrmError::from)?;
+                // `CLIENT_FOUND_ROWS` makes a no-op duplicate report 1 affected
+                // row, so reset LAST_INSERT_ID and read it back instead.
+                sqlx::query("SELECT LAST_INSERT_ID(0)")
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| SqlxOrmError::new(e, &sql))?;
+
+                let result = sqlx::query_with(sql.as_str(), args)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| SqlxOrmError::new(e, &sql))?;
                 Ok(result.last_insert_id() as i64)
             }
         }
     }
 
-    /// Insert a row inside an existing transaction, ignoring conflicts.
+    /// Insert a row inside an existing transaction, ignoring unique-key
+    /// conflicts.
     ///
     /// Returns the new primary key, or `0` when the row was ignored.
     pub async fn insert_ignore_tx(self, tx: &mut Transaction<'_>) -> Result<i64, SqlxOrmError> {
@@ -355,7 +414,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sql.as_str(), args)
                 .fetch_optional(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -370,28 +429,39 @@ impl Query {
 
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
-                .execute(&mut **tx)
-                .await
-                .map_err(|e| SqlxOrmError::new(e, &sql))?;
-
-            if result.rows_affected() == 0 {
-                return Ok(0);
-            }
-
             #[cfg(feature = "sqlite")]
             {
+                let result = sqlx::query_with(sql.as_str(), args)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(|e| SqlxOrmError::new(e, &sql))?;
+
+                if result.rows_affected() == 0 {
+                    return Ok(0);
+                }
                 Ok(result.last_insert_rowid())
             }
 
             #[cfg(feature = "mysql")]
             {
+                sqlx::query("SELECT LAST_INSERT_ID(0)")
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(|e| SqlxOrmError::new(e, &sql))?;
+
+                let result = sqlx::query_with(sql.as_str(), args)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(|e| SqlxOrmError::new(e, &sql))?;
                 Ok(result.last_insert_id() as i64)
             }
         }
     }
 
-    /// Update matching rows and return the number of affected rows.
+    /// Update matching rows and return the number of matched rows.
+    ///
+    /// sqlx's MySQL driver enables `CLIENT_FOUND_ROWS`, so a row whose values
+    /// did not change still counts as matched on all backends.
     ///
     /// Without filters, **every** row in the table is updated.
     pub async fn update(mut self) -> Result<u64, SqlxOrmError> {
@@ -408,7 +478,7 @@ impl Query {
         let pool = self.get_pool();
         let mut args = Arguments::default();
         let sql = self.build_update_sql(&mut args)?;
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sql.as_str(), args)
             .execute(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -429,7 +499,7 @@ impl Query {
 
         let mut args = Arguments::default();
         let sql = self.build_update_sql(&mut args)?;
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sql.as_str(), args)
             .execute(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -437,6 +507,10 @@ impl Query {
     }
 
     fn build_update_sql(&self, args: &mut Arguments) -> Result<String, SqlxOrmError> {
+        if self.sets.is_empty() {
+            return Err(builder_error("update requires at least one set()"));
+        }
+
         let mut idx = 1;
 
         let mut set_clause = Vec::with_capacity(self.sets.len());
@@ -472,7 +546,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("DELETE FROM {}{}", self.table, where_clause);
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sql.as_str(), args)
             .execute(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -484,7 +558,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("DELETE FROM {}{}", self.table, where_clause);
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sql.as_str(), args)
             .execute(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -497,7 +571,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("SELECT COUNT(*) as cnt FROM {}{}", self.table, where_clause);
-        let row = sqlx::query_with(&sql, args)
+        let row = sqlx::query_with(sql.as_str(), args)
             .fetch_one(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -511,7 +585,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("SELECT COUNT(*) as cnt FROM {}{}", self.table, where_clause);
-        let row = sqlx::query_with(&sql, args)
+        let row = sqlx::query_with(sql.as_str(), args)
             .fetch_one(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -532,7 +606,7 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sql.as_str(), args)
             .fetch_all(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
@@ -547,13 +621,17 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sql.as_str(), args)
             .fetch_all(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
     /// Fetch the first matching row, or `None` if nothing matches.
+    ///
+    /// Unlike sqlx's `fetch_one`, a missing row is `None` here rather than a
+    /// [`sqlx::Error::RowNotFound`]; [`Query::fetch_optional`] is an alias with
+    /// the same behavior.
     ///
     /// `LIMIT 1` is added automatically unless [`Query::limit`] was called.
     pub async fn fetch_one<T>(mut self) -> Result<Option<T>, SqlxOrmError>
@@ -569,10 +647,18 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sql.as_str(), args)
             .fetch_optional(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
+    }
+
+    /// Alias of [`Query::fetch_one`]; returns `None` when no row matches.
+    pub async fn fetch_optional<T>(self) -> Result<Option<T>, SqlxOrmError>
+    where
+        T: for<'r> sqlx::FromRow<'r, Row> + Send + Unpin,
+    {
+        self.fetch_one().await
     }
 
     /// Fetch the first matching row inside an existing transaction.
@@ -591,30 +677,44 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sql.as_str(), args)
             .fetch_optional(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
     }
 
-    /// Insert a row, or update it when `conflict_cols` conflict.
+    /// Insert a row, or update it on a conflict of `conflict_cols`; returns
+    /// the row id.
     ///
-    /// Returns the number of affected rows. Use [`Query::upsert_tx`] inside a
-    /// transaction to get the row id instead.
-    pub async fn upsert(self, conflict_cols: &[&str]) -> Result<u64, SqlxOrmError> {
-        let pool = self.get_pool();
+    /// `conflict_cols` is only used by SQLite and PostgreSQL; MySQL reacts to
+    /// any unique key (`ON DUPLICATE KEY UPDATE`). The primary key column is
+    /// assumed to be named `id`.
+    pub async fn upsert(self, conflict_cols: &[&str]) -> Result<i64, SqlxOrmError> {
         let mut args = Arguments::default();
         let sql = self.build_upsert_sql(&mut args, conflict_cols)?;
-        let result = sqlx::query_with(&sql, args)
-            .execute(pool)
-            .await
-            .map_err(|e| SqlxOrmError::new(e, &sql))?;
 
-        Ok(result.rows_affected())
+        #[cfg(any(feature = "postgres", feature = "sqlite"))]
+        {
+            use sqlx::Row as _;
+            let row = sqlx::query_with(sql.as_str(), args)
+                .fetch_one(self.get_pool())
+                .await
+                .map_err(|e| SqlxOrmError::new(e, &sql))?;
+            row.try_get::<i64, _>("id")
+                .map_err(|e| SqlxOrmError::new(e, &sql))
+        }
+        #[cfg(feature = "mysql")]
+        {
+            let result = sqlx::query_with(sql.as_str(), args)
+                .execute(self.get_pool())
+                .await
+                .map_err(|e| SqlxOrmError::new(e, &sql))?;
+            Ok(result.last_insert_id() as i64)
+        }
     }
 
-    /// Insert a row in an existing transaction, or update it when
-    /// `conflict_cols` conflict; returns the row id.
+    /// Insert a row in an existing transaction, or update it on a conflict of
+    /// `conflict_cols`; returns the row id.
     pub async fn upsert_tx(
         self,
         tx: &mut Transaction<'_>,
@@ -626,7 +726,7 @@ impl Query {
         #[cfg(any(feature = "postgres", feature = "sqlite"))]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sql.as_str(), args)
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -635,7 +735,7 @@ impl Query {
         }
         #[cfg(feature = "mysql")]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sql.as_str(), args)
                 .execute(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -648,6 +748,12 @@ impl Query {
         args: &mut Arguments,
         conflict_cols: &[&str],
     ) -> Result<String, SqlxOrmError> {
+        if self.sets.is_empty() {
+            return Err(builder_error("upsert requires at least one set()"));
+        }
+        #[cfg(feature = "mysql")]
+        let _ = conflict_cols;
+
         let mut cols = Vec::new();
         let mut placeholders = Vec::new();
         let mut idx = 1;
@@ -667,54 +773,64 @@ impl Query {
             }
         }
 
-        let update_clause: Vec<String> = self
-            .sets
-            .iter()
-            .filter(|(col, _)| !conflict_cols.contains(&col.as_str()))
-            .map(|(col, _)| {
-                #[cfg(feature = "postgres")]
-                {
-                    format!("{} = EXCLUDED.{}", col, col)
-                }
-                #[cfg(feature = "mysql")]
-                {
-                    format!("{} = VALUES({})", col, col)
-                }
-                #[cfg(feature = "sqlite")]
-                {
-                    format!("{} = excluded.{}", col, col)
-                }
-            })
-            .collect();
+        #[cfg(not(feature = "mysql"))]
+        {
+            let update_clause: Vec<String> = self
+                .sets
+                .iter()
+                .filter(|(col, _)| !conflict_cols.contains(&col.as_str()))
+                .map(|(col, _)| {
+                    #[cfg(feature = "postgres")]
+                    {
+                        format!("{} = EXCLUDED.{}", col, col)
+                    }
+                    #[cfg(feature = "sqlite")]
+                    {
+                        format!("{} = excluded.{}", col, col)
+                    }
+                })
+                .collect();
 
-        #[cfg(feature = "postgres")]
-        let sql = format!(
-            "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
-            self.table,
-            cols.join(", "),
-            placeholders.join(", "),
-            conflict_cols.join(", "),
-            update_clause.join(", ")
-        );
-        #[cfg(feature = "sqlite")]
-        let sql = format!(
-            "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}",
-            self.table,
-            cols.join(", "),
-            placeholders.join(", "),
-            conflict_cols.join(", "),
-            update_clause.join(", ")
-        );
-        // MySQL 保持不变
+            if update_clause.is_empty() {
+                return Err(builder_error(
+                    "upsert needs at least one column outside `conflict_cols`; \
+                     use insert_ignore() to skip existing rows",
+                ));
+            }
+
+            Ok(format!(
+                "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) \
+                 DO UPDATE SET {} RETURNING id",
+                self.table,
+                cols.join(", "),
+                placeholders.join(", "),
+                conflict_cols.join(", "),
+                update_clause.join(", ")
+            ))
+        }
+
         #[cfg(feature = "mysql")]
-        let sql = format!(
-            "INSERT INTO {} ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}",
-            self.table,
-            cols.join(", "),
-            placeholders.join(", "),
-            update_clause.join(", ")
-        );
-        Ok(sql)
+        {
+            let mut assignments: Vec<String> = self
+                .sets
+                .iter()
+                .filter(|(col, _)| col.as_str() != "id")
+                .map(|(col, _)| format!("{} = VALUES({})", col, col))
+                .collect();
+            // `LAST_INSERT_ID(id)` makes the update path return the existing id.
+            assignments.push("id = LAST_INSERT_ID(id)".to_owned());
+
+            Ok(format!(
+                "INSERT INTO {} ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}",
+                self.table,
+                cols.join(", "),
+                placeholders.join(", "),
+                assignments.join(", ")
+            ))
+        }
+
+        #[cfg(not(any(feature = "postgres", feature = "sqlite", feature = "mysql")))]
+        Err(builder_error("no database backend enabled"))
     }
 
     fn build_insert_sql(&self, args: &mut Arguments) -> Result<(String, usize), SqlxOrmError> {
@@ -733,6 +849,10 @@ impl Query {
         args: &mut Arguments,
         ignore: bool,
     ) -> Result<(String, usize), SqlxOrmError> {
+        if self.sets.is_empty() {
+            return Err(builder_error("insert requires at least one set()"));
+        }
+
         let mut cols = Vec::new();
         let mut placeholders = Vec::new();
         let mut idx = 1;
@@ -769,25 +889,39 @@ impl Query {
             )
         };
 
-        #[cfg(not(feature = "postgres"))]
-        let sql = {
-            #[cfg(feature = "sqlite")]
-            let prefix = if ignore {
-                "INSERT OR IGNORE INTO"
-            } else {
-                "INSERT INTO"
-            };
-
-            #[cfg(feature = "mysql")]
-            let prefix = if ignore {
-                "INSERT IGNORE INTO"
-            } else {
-                "INSERT INTO"
-            };
-
+        #[cfg(feature = "sqlite")]
+        let sql = if ignore {
             format!(
-                "{} {} ({}) VALUES ({})",
-                prefix,
+                "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT DO NOTHING",
+                self.table,
+                cols.join(", "),
+                placeholders.join(", ")
+            )
+        } else {
+            format!(
+                "INSERT INTO {} ({}) VALUES ({})",
+                self.table,
+                cols.join(", "),
+                placeholders.join(", ")
+            )
+        };
+
+        #[cfg(feature = "mysql")]
+        let sql = if ignore {
+            // `ON DUPLICATE KEY UPDATE col = col` ignores unique-key conflicts
+            // only, matching PostgreSQL and SQLite. `INSERT IGNORE` would also
+            // swallow NOT NULL / CHECK errors and silently truncate values.
+            format!(
+                "INSERT INTO {} ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {} = {}",
+                self.table,
+                cols.join(", "),
+                placeholders.join(", "),
+                cols[0],
+                cols[0]
+            )
+        } else {
+            format!(
+                "INSERT INTO {} ({}) VALUES ({})",
                 self.table,
                 cols.join(", "),
                 placeholders.join(", ")

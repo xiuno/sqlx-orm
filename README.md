@@ -35,7 +35,7 @@ It is a thin wrapper and extension around `sqlx`. The underlying `Pool`, `Row`, 
 The API is intentionally short and consistent. Main features:
 
 - ✅ Chainable API; no hand-written SQL, no extra blank lines, compact and readable code.
-- ✅ Common CRUD methods: `insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_all()`, `count()`
+- ✅ Common CRUD methods: `insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_optional()`, `fetch_all()`, `count()`
 - ✅ Filtering with time types: `NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`
 - ✅ Filter operators: `=`, `>`, `<`, `>=`, `<=`, `IN`, `IS NULL`, `IS NOT NULL`
 - ✅ Sorting and pagination: `filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`
@@ -45,11 +45,17 @@ The API is intentionally short and consistent. Main features:
 - ✅ Parameter binding: `.set()` binds values through placeholders instead of concatenating strings
 - ✅ Test coverage for the features above
 
+`insert_ignore()` ignores primary-key / unique-key conflicts and returns `0`, leaving the existing row untouched. Other constraint errors (for example `NOT NULL`) are still returned as errors on every backend.
+
+`insert()`, `insert_ignore()`, `upsert()` and `upsert_tx()` return the row id as `i64`.
+
 ## 2. Usage
 
 ### SQLite
 
-Add both `sqlx` and `sqlx-orm`. `sqlx` has 0.8 and 0.9 major versions; keep its major version aligned with `sqlx-orm`.
+Add both `sqlx` and `sqlx-orm`. Their versions are kept in lockstep: `sqlx-orm` 0.8.x targets sqlx 0.8.x. Upgrade both together, and make sure the build contains exactly one sqlx version — `cargo tree -i sqlx` should print a single 0.8.x tree, not one tree per version.
+
+`sqlx-orm` 0.8 requires Rust 1.85 or newer, the MSRV of sqlx 0.8.
 
 `sqlx-orm` has `sqlite`, `mysql`, and `postgres` backend features, but **only one backend can be enabled at a time**. `sqlite` is enabled by default. When using MySQL or PostgreSQL, you must also set `default-features = false`; otherwise the default `sqlite` feature and the target backend are enabled together, which fails to compile.
 
@@ -182,7 +188,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ### MySQL
 
-After replacing the connection settings, the ORM calls are the same as in the SQLite example. The table DDL must use MySQL syntax (for example, `AUTO_INCREMENT` for auto-increment primary keys).
+After replacing the connection settings, the ORM calls are the same as in the SQLite example. The table DDL must use MySQL syntax (for example, `AUTO_INCREMENT` for auto-increment primary keys). `insert()`, `insert_ignore()`, `upsert()` and `upsert_tx()` return the generated id; MySQL's `LAST_INSERT_ID()` is `0` when you supply an explicit auto-increment value, so prefer letting MySQL generate ids.
 
 **1. Add the dependency**
 
@@ -192,6 +198,8 @@ sqlx = "0.8"
 sqlx-orm = { version = "0.8", default-features = false, features = ["mysql"] }
 tokio = { version = "1", features = ["full"] }
 ```
+
+MySQL 8 authenticates with `caching_sha2_password` by default. Over a **non-TLS** connection sqlx has to encrypt the password with RSA. The `mysql` feature of `sqlx-orm` already enables sqlx's `mysql-rsa`, so this works out of the box; no extra feature on your own `sqlx` dependency is needed.
 
 **2. Start MySQL (Docker)**
 
@@ -224,7 +232,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ### PostgreSQL
 
-After replacing the connection settings, the ORM calls are the same as in the SQLite example. The table DDL must use PostgreSQL syntax. `insert()` and `upsert_tx()` return the primary key as `i64`, so use `BIGSERIAL` for auto-increment primary keys; with `SERIAL` (INT4), you need to handle the `int4` to `i64` conversion yourself.
+After replacing the connection settings, the ORM calls are the same as in the SQLite example. The table DDL must use PostgreSQL syntax. `insert()`, `insert_ignore()`, `upsert()` and `upsert_tx()` return the primary key as `i64`, so use `BIGSERIAL` for auto-increment primary keys; with `SERIAL` (INT4), you need to handle the `int4` to `i64` conversion yourself.
 
 **1. Add the dependency**
 
