@@ -1,7 +1,7 @@
 //! cargo test --no-default-features --features sqlite --test test_sqlite2
 #![cfg(feature = "sqlite")]
 use chrono::{DateTime, Utc};
-use sqlx_orm::{self as orm, db_with};
+use sqlx_orm::{self as orm, table_with};
 
 mod helper;
 
@@ -58,7 +58,7 @@ async fn test_insert_and_first() {
     let p = users_pool().await;
 
     // created_at / updated_at 由 SQL DEFAULT 自动填充，不需要手动设置
-    let id = db_with(&p, "users")
+    let id = table_with(&p, "users")
         .set("name", "Alice")
         .set("gid", 1)
         .insert()
@@ -68,7 +68,7 @@ async fn test_insert_and_first() {
     assert!(id > 0);
 
     // 注意：主键是 uid，不是 id
-    let user: UserRow = db_with(&p, "users")
+    let user: UserRow = table_with(&p, "users")
         .filter("uid", id)
         .fetch_one::<UserRow>()
         .await
@@ -100,7 +100,7 @@ async fn test_insert_with_explicit_datetime() {
     let p = users_pool().await;
     let now = Utc::now();
 
-    let id = db_with(&p, "users")
+    let id = table_with(&p, "users")
         .set("name", "Bob")
         .set("gid", 2)
         .set("last_login_at", now)
@@ -108,7 +108,7 @@ async fn test_insert_with_explicit_datetime() {
         .await
         .unwrap();
 
-    let user: UserRow = db_with(&p, "users")
+    let user: UserRow = table_with(&p, "users")
         .filter("uid", id)
         .fetch_one::<UserRow>()
         .await
@@ -132,7 +132,7 @@ async fn test_insert_with_explicit_datetime() {
 async fn test_query_preset_data() {
     let p = users_pool().await;
 
-    let admin: UserRow = db_with(&p, "users")
+    let admin: UserRow = table_with(&p, "users")
         .filter("uid", 1)
         .fetch_one::<UserRow>()
         .await
@@ -155,7 +155,7 @@ async fn test_update_auto_timestamps() {
     let p = users_pool().await;
 
     // 先读取原始 updated_at
-    let before: UserRow = db_with(&p, "users")
+    let before: UserRow = table_with(&p, "users")
         .filter("uid", 1)
         .fetch_one::<UserRow>()
         .await
@@ -166,7 +166,7 @@ async fn test_update_auto_timestamps() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
     // 使用 auto_timestamps 更新
-    let affected = db_with(&p, "users")
+    let affected = table_with(&p, "users")
         .filter("uid", 1)
         .set("name", "admin_updated")
         .auto_updated_at()
@@ -176,7 +176,7 @@ async fn test_update_auto_timestamps() {
 
     assert_eq!(affected, 1);
 
-    let after: UserRow = db_with(&p, "users")
+    let after: UserRow = table_with(&p, "users")
         .filter("uid", 1)
         .fetch_one::<UserRow>()
         .await
@@ -198,7 +198,7 @@ async fn test_update_manual() {
         .unwrap()
         .with_timezone(&Utc);
 
-    let affected = db_with(&p, "users")
+    let affected = table_with(&p, "users")
         .filter("uid", 2)
         .set("name", "user1_updated")
         .set("updated_at", custom_time)
@@ -208,7 +208,7 @@ async fn test_update_manual() {
 
     assert_eq!(affected, 1);
 
-    let user: UserRow = db_with(&p, "users")
+    let user: UserRow = table_with(&p, "users")
         .filter("uid", 2)
         .fetch_one::<UserRow>()
         .await
@@ -226,7 +226,7 @@ async fn test_update_manual() {
 async fn test_delete() {
     let p = users_pool().await;
 
-    let affected = db_with(&p, "users")
+    let affected = table_with(&p, "users")
         .filter("uid", 3)
         .delete()
         .await
@@ -234,7 +234,7 @@ async fn test_delete() {
 
     assert_eq!(affected, 1);
 
-    let count = db_with(&p, "users").count().await.unwrap();
+    let count = table_with(&p, "users").count().await.unwrap();
 
     assert_eq!(count, 2);
 }
@@ -245,11 +245,11 @@ async fn test_delete() {
 async fn test_count() {
     let p = users_pool().await;
 
-    let count = db_with(&p, "users").count().await.unwrap();
+    let count = table_with(&p, "users").count().await.unwrap();
 
     assert_eq!(count, 3);
 
-    let count = db_with(&p, "users").filter("gid", 0).count().await.unwrap();
+    let count = table_with(&p, "users").filter("gid", 0).count().await.unwrap();
 
     assert_eq!(count, 2);
 }
@@ -260,7 +260,7 @@ async fn test_count() {
 async fn test_get_list() {
     let p = users_pool().await;
 
-    let users: Vec<UserRow> = db_with(&p, "users")
+    let users: Vec<UserRow> = table_with(&p, "users")
         .filter("gid", 0)
         .order_by("uid", "ASC")
         .fetch_all::<UserRow>()
@@ -278,7 +278,7 @@ async fn test_get_list() {
 async fn test_limit_offset() {
     let p = users_pool().await;
 
-    let users: Vec<UserRow> = db_with(&p, "users")
+    let users: Vec<UserRow> = table_with(&p, "users")
         .order_by("uid", "ASC")
         .limit(2)
         .offset(1)
@@ -297,7 +297,7 @@ async fn test_limit_offset() {
 async fn test_filter_op() {
     let p = users_pool().await;
 
-    let users: Vec<UserRow> = db_with(&p, "users")
+    let users: Vec<UserRow> = table_with(&p, "users")
         .filter_op("uid", ">", 1)
         .order_by("uid", "ASC")
         .fetch_all::<UserRow>()
@@ -315,7 +315,7 @@ async fn test_filter_op() {
 async fn test_filter_in() {
     let p = users_pool().await;
 
-    let users: Vec<UserRow> = db_with(&p, "users")
+    let users: Vec<UserRow> = table_with(&p, "users")
         .filter_in("uid", vec![1, 3])
         .order_by("uid", "ASC")
         .fetch_all::<UserRow>()

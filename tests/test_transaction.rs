@@ -31,13 +31,13 @@ mod tests {
         let pool = test_pool().await;
         let user_id = transaction_with(&pool, async |tx| {
             let id = tx
-                .db("users")
+                .table("users")
                 .set("name", "Alice")
                 .set("balance", 1000)
                 .insert()
                 .await?;
 
-            tx.db("orders")
+            tx.table("orders")
                 .set("user_id", id)
                 .set("amount", 100)
                 .insert()
@@ -58,7 +58,7 @@ mod tests {
             balance: i64,
         }
 
-        let user: Option<User> = db_with(&pool, "users")
+        let user: Option<User> = table_with(&pool, "users")
             .filter("id", user_id)
             .fetch_one()
             .await
@@ -76,7 +76,7 @@ mod tests {
             amount: i64,
         }
 
-        let orders: Vec<Order> = db_with(&pool, "orders")
+        let orders: Vec<Order> = table_with(&pool, "orders")
             .filter("user_id", user_id)
             .fetch_all()
             .await
@@ -92,13 +92,13 @@ mod tests {
 
         let result = transaction_with(&pool, async |tx| {
             let id = tx
-                .db("users")
+                .table("users")
                 .set("name", "Bob")
                 .set("balance", 500)
                 .insert()
                 .await?;
 
-            tx.db("non_existent_table")
+            tx.table("non_existent_table")
                 .set("user_id", id)
                 .set("amount", 100)
                 .insert()
@@ -110,7 +110,7 @@ mod tests {
 
         assert!(result.is_err());
 
-        let count = db_with(&pool, "users").count().await.unwrap();
+        let count = table_with(&pool, "users").count().await.unwrap();
         assert_eq!(count, 0);
     }
 
@@ -118,7 +118,7 @@ mod tests {
     async fn test_transaction_update() {
         let pool = test_pool().await;
 
-        let user_id = db_with(&pool, "users")
+        let user_id = table_with(&pool, "users")
             .set("name", "Charlie")
             .set("balance", 1000)
             .insert()
@@ -126,13 +126,13 @@ mod tests {
             .unwrap();
 
         transaction_with(&pool, async |tx| {
-            tx.db("users")
+            tx.table("users")
                 .filter("id", user_id)
                 .set("balance", 800)
                 .update()
                 .await?;
 
-            tx.db("orders")
+            tx.table("orders")
                 .set("user_id", user_id)
                 .set("amount", 200)
                 .insert()
@@ -148,7 +148,7 @@ mod tests {
             balance: i64,
         }
 
-        let user: Option<User> = db_with(&pool, "users")
+        let user: Option<User> = table_with(&pool, "users")
             .filter("id", user_id)
             .fetch_one()
             .await
@@ -161,7 +161,7 @@ mod tests {
     async fn test_transaction_constraint_violation() {
         let pool = test_pool().await;
 
-        let user_id = db_with(&pool, "users")
+        let user_id = table_with(&pool, "users")
             .set("name", "David")
             .set("balance", 1000)
             .insert()
@@ -176,7 +176,7 @@ mod tests {
             .execute(&mut **tx.raw())
             .await?;
 
-            tx.db("orders")
+            tx.table("orders")
                 .set("user_id", user_id)
                 .set("amount", 100)
                 .insert()
@@ -188,11 +188,11 @@ mod tests {
 
         assert!(result.is_err());
 
-        let count = db_with(&pool, "users").count().await.unwrap();
+        let count = table_with(&pool, "users").count().await.unwrap();
         assert_eq!(count, 1);
     }
 
-    /// The no-argument variants mirror `db()`: after one `set_global()`,
+    /// The no-argument variants mirror `table()`: after one `set_global()`,
     /// `transaction` and `Tx::begin` use the global pool.
     #[tokio::test]
     async fn test_global_transaction() {
@@ -201,13 +201,13 @@ mod tests {
 
         let user_id = transaction(async |tx| {
             let id = tx
-                .db("users")
+                .table("users")
                 .set("name", "Frank")
                 .set("balance", 100)
                 .insert()
                 .await?;
 
-            tx.db("orders")
+            tx.table("orders")
                 .set("user_id", id)
                 .set("amount", 10)
                 .insert()
@@ -218,12 +218,12 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(db("users").count().await.unwrap(), 1);
-        assert_eq!(db("orders").count().await.unwrap(), 1);
+        assert_eq!(table("users").count().await.unwrap(), 1);
+        assert_eq!(table("orders").count().await.unwrap(), 1);
 
         // Manual mode on the global pool, too.
         let mut tx = Tx::begin().await.unwrap();
-        tx.db("users")
+        tx.table("users")
             .filter("id", user_id)
             .set("balance", 200)
             .update()
@@ -236,7 +236,7 @@ mod tests {
             balance: i64,
         }
 
-        let user: Option<Balance> = db("users").filter("id", user_id).fetch_one().await.unwrap();
+        let user: Option<Balance> = table("users").filter("id", user_id).fetch_one().await.unwrap();
 
         assert_eq!(user.unwrap().balance, 200);
     }

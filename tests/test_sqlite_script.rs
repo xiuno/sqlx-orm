@@ -34,7 +34,7 @@ async fn execute_script_runs_every_statement() {
     .unwrap();
 
     assert_eq!(rows, 3);
-    assert_eq!(orm::db_with(&pool, "scripts").count().await.unwrap(), 3);
+    assert_eq!(orm::table_with(&pool, "scripts").count().await.unwrap(), 3);
 }
 
 #[tokio::test]
@@ -51,7 +51,7 @@ async fn execute_script_aborts_at_the_bad_statement() {
     .unwrap_err();
 
     assert!(err.to_string().contains("missing_table"), "{err}");
-    assert_eq!(orm::db_with(&pool, "scripts").count().await.unwrap(), 1);
+    assert_eq!(orm::table_with(&pool, "scripts").count().await.unwrap(), 1);
 }
 
 #[tokio::test]
