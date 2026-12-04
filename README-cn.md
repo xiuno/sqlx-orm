@@ -16,6 +16,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/sqlx-orm.svg)](https://crates.io/crates/sqlx-orm)
 [![docs.rs](https://docs.rs/sqlx-orm/badge.svg)](https://docs.rs/sqlx-orm)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/WVbZw6MVn)
 </div>
 
 # 一、简介
