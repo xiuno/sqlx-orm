@@ -35,7 +35,7 @@ It is a thin wrapper and extension around `sqlx`. The underlying `Pool`, `Row`, 
 The API is intentionally short and consistent. Main features:
 
 - ✅ Chainable API; no hand-written SQL, no extra blank lines, compact and readable code.
-- ✅ Common CRUD methods: `insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_optional()`, `fetch_all()`, `count()`
+- ✅ Common CRUD methods: `insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_all()`, `count()`
 - ✅ Filtering with time types: `NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`
 - ✅ Filter operators: `=`, `>`, `<`, `>=`, `<=`, `IN`, `IS NULL`, `IS NOT NULL`
 - ✅ Sorting and pagination: `filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`

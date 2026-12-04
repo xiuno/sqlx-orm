@@ -232,21 +232,13 @@ impl<'a> TxQuery<'a> {
         self.query.fetch_one_tx(self.tx).await
     }
 
-    /// Alias of [`TxQuery::fetch_one`]; returns `None` when no row matches.
-    pub async fn fetch_optional<T>(self) -> Result<Option<T>, SqlxOrmError>
-    where
-        T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
-    {
-        self.fetch_one().await
-    }
-
     /// Deprecated alias of [`TxQuery::fetch_one`].
-    #[deprecated(note = "renamed to `fetch_optional`")]
+    #[deprecated(note = "renamed to `fetch_one`")]
     pub async fn first<T>(self) -> Result<Option<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
     {
-        self.fetch_optional().await
+        self.fetch_one().await
     }
 
     /// Insert, or update on a conflict of `conflict_cols`; returns the row id.

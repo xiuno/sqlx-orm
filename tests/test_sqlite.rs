@@ -772,9 +772,6 @@ async fn test_tx_aliases_and_count() {
         let one: Option<User> = tx.table("users").fetch_one().await?;
         assert_eq!(one.unwrap().name, "Alice");
 
-        let one: Option<User> = tx.table("users").fetch_optional().await?;
-        assert_eq!(one.unwrap().name, "Alice");
-
         let count = tx.table("users").count().await?;
         assert_eq!(count, 1);
 
