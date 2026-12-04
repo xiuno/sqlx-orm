@@ -242,7 +242,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .fetch_one(pool)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -251,7 +251,7 @@ impl Query {
         }
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .execute(pool)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -274,7 +274,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -283,7 +283,7 @@ impl Query {
         }
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .execute(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -309,7 +309,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .fetch_optional(pool)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -324,7 +324,7 @@ impl Query {
 
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .execute(pool)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -355,7 +355,7 @@ impl Query {
         #[cfg(feature = "postgres")]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .fetch_optional(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -370,7 +370,7 @@ impl Query {
 
         #[cfg(not(feature = "postgres"))]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .execute(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -408,7 +408,7 @@ impl Query {
         let pool = self.get_pool();
         let mut args = Arguments::default();
         let sql = self.build_update_sql(&mut args)?;
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .execute(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -429,7 +429,7 @@ impl Query {
 
         let mut args = Arguments::default();
         let sql = self.build_update_sql(&mut args)?;
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .execute(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -472,7 +472,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("DELETE FROM {}{}", self.table, where_clause);
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .execute(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -484,7 +484,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("DELETE FROM {}{}", self.table, where_clause);
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .execute(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -497,7 +497,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("SELECT COUNT(*) as cnt FROM {}{}", self.table, where_clause);
-        let row = sqlx::query_with(&sql, args)
+        let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .fetch_one(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -511,7 +511,7 @@ impl Query {
         let mut args = Arguments::default();
         let where_clause = self.build_where(&mut args, 1)?;
         let sql = format!("SELECT COUNT(*) as cnt FROM {}{}", self.table, where_clause);
-        let row = sqlx::query_with(&sql, args)
+        let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .fetch_one(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -532,7 +532,7 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sqlx::AssertSqlSafe(sql.as_str()), args)
             .fetch_all(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
@@ -547,7 +547,7 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sqlx::AssertSqlSafe(sql.as_str()), args)
             .fetch_all(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
@@ -569,7 +569,7 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sqlx::AssertSqlSafe(sql.as_str()), args)
             .fetch_optional(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
@@ -591,7 +591,7 @@ impl Query {
         let where_clause = self.build_where(&mut args, 1)?;
         let tail = self.build_tail();
         let sql = format!("SELECT * FROM {}{}{}", self.table, where_clause, tail);
-        sqlx::query_as_with::<_, T, _>(&sql, args)
+        sqlx::query_as_with::<_, T, _>(sqlx::AssertSqlSafe(sql.as_str()), args)
             .fetch_optional(&mut **tx)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))
@@ -605,7 +605,7 @@ impl Query {
         let pool = self.get_pool();
         let mut args = Arguments::default();
         let sql = self.build_upsert_sql(&mut args, conflict_cols)?;
-        let result = sqlx::query_with(&sql, args)
+        let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
             .execute(pool)
             .await
             .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -626,7 +626,7 @@ impl Query {
         #[cfg(any(feature = "postgres", feature = "sqlite"))]
         {
             use sqlx::Row as _;
-            let row = sqlx::query_with(&sql, args)
+            let row = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;
@@ -635,7 +635,7 @@ impl Query {
         }
         #[cfg(feature = "mysql")]
         {
-            let result = sqlx::query_with(&sql, args)
+            let result = sqlx::query_with(sqlx::AssertSqlSafe(sql.as_str()), args)
                 .execute(&mut **tx)
                 .await
                 .map_err(|e| SqlxOrmError::new(e, &sql))?;

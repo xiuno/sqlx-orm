@@ -169,10 +169,10 @@ mod tests {
             .unwrap();
 
         let result = transaction_with(&pool, async |tx| {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO users (id, name, balance) VALUES ({}, 'Eve', 500)",
                 user_id
-            ))
+            )))
             .execute(&mut **tx.raw())
             .await?;
 

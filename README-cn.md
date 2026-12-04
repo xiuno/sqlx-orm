@@ -47,7 +47,9 @@ API 命名尽量简短一致。主要功能：
 # 二、用法
 ### SQLite
 
-同时引入 `sqlx` 和 `sqlx-orm`。`sqlx` 有 0.8 和 0.9 两个大版本，需要和 `sqlx-orm` 的大版本对齐。
+同时引入 `sqlx` 和 `sqlx-orm`。两者版本保持同步：`sqlx-orm` 0.9.x 对应 sqlx 0.9.x，0.8.x 对应 sqlx 0.8.x。升级时两个一起改，并确认最终只链接了一份 sqlx —— `cargo tree -i sqlx` 应该只输出一个 0.9.x 的依赖树，而不是两个版本各一棵。
+
+`sqlx-orm` 0.9 要求 Rust 1.94 或更高版本（即 sqlx 0.9 的 MSRV）。
 
 `sqlx-orm` 的数据库后端 feature 有 `sqlite`、`mysql`、`postgres`，但**一次只能启用一个后端**。默认启用的是 `sqlite`；使用 MySQL 或 PostgreSQL 时必须加 `default-features = false`，否则默认的 `sqlite` 会和目标后端同时启用，导致编译失败。
 
@@ -55,8 +57,8 @@ Cargo.toml：
 
 ```toml
 [dependencies]
-sqlx = "0.8"
-sqlx-orm = { version = "0.8", features = ["sqlite"] }
+sqlx = "0.9"
+sqlx-orm = { version = "0.9", features = ["sqlite"] }
 tokio = { version = "1", features = ["full"] }
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -186,10 +188,18 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ```toml
 [dependencies]
-sqlx = "0.8"
-sqlx-orm = { version = "0.8", default-features = false, features = ["mysql"] }
+sqlx = "0.9"
+sqlx-orm = { version = "0.9", default-features = false, features = ["mysql"] }
 tokio = { version = "1", features = ["full"] }
 ```
+
+MySQL 8 默认使用 `caching_sha2_password` 认证。在**非 TLS** 连接下，sqlx 需要用 RSA 加密密码，这部分能力在 sqlx 的一个独立 feature 里。如果连接时报 RSA/认证相关错误，在你的 `sqlx` 依赖上打开它即可（Cargo 会把 feature 合并到同一份 sqlx 构建里）：
+
+```toml
+sqlx = { version = "0.9", features = ["mysql-rsa"] }
+```
+
+TLS 连接和 unix socket 不需要它。
 
 **2. 启动 MySQL（Docker）**
 
@@ -227,8 +237,8 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ```toml
 [dependencies]
-sqlx = "0.8"
-sqlx-orm = { version = "0.8", default-features = false, features = ["postgres"] }
+sqlx = "0.9"
+sqlx-orm = { version = "0.9", default-features = false, features = ["postgres"] }
 tokio = { version = "1", features = ["full"] }
 ```
 

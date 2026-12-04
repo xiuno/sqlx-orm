@@ -67,9 +67,13 @@ pub fn get_pool() -> Pool {
 ///
 /// Returns the number of affected rows. Use [`execute_script`] for multiple
 /// statements, or [`execute_with`] to pass a pool explicitly.
+///
+/// The statement is handed to sqlx as trusted SQL (`sqlx::AssertSqlSafe`),
+/// because sqlx 0.9 requires it for non-`'static` strings. Never build it from
+/// untrusted input.
 pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
     let pool = get_pool();
-    sqlx::query(sql)
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .execute(&pool)
         .await
         .map(|r| r.rows_affected())
@@ -80,7 +84,7 @@ pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
 ///
 /// Like [`execute`], but does not use the global pool.
 pub async fn execute_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
-    sqlx::query(sql)
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .execute(pool)
         .await
         .map(|r| r.rows_affected())
@@ -92,6 +96,8 @@ pub async fn execute_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
 /// The script is **not** wrapped in a transaction. Add `BEGIN; ... COMMIT;`
 /// yourself if the whole script must be atomic. Use [`execute_script_with`] to
 /// pass a pool explicitly.
+///
+/// Like [`execute`], the script is treated as trusted SQL.
 pub async fn execute_script(sql: &str) -> Result<u64, SqlxOrmError> {
     let pool = get_pool();
     execute_script_with(&pool, sql).await
@@ -101,7 +107,7 @@ pub async fn execute_script(sql: &str) -> Result<u64, SqlxOrmError> {
 ///
 /// Like [`execute_script`], but does not use the global pool.
 pub async fn execute_script_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
-    sqlx::raw_sql(sql)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
         .execute(pool)
         .await
         .map(|r| r.rows_affected())

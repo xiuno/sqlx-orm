@@ -49,7 +49,9 @@ The API is intentionally short and consistent. Main features:
 
 ### SQLite
 
-Add both `sqlx` and `sqlx-orm`. `sqlx` has 0.8 and 0.9 major versions; keep its major version aligned with `sqlx-orm`.
+Add both `sqlx` and `sqlx-orm`. Their versions are kept in lockstep: `sqlx-orm` 0.9.x targets sqlx 0.9.x, and 0.8.x targets sqlx 0.8.x. Upgrade both together, and make sure the build contains exactly one sqlx version — `cargo tree -i sqlx` should print a single 0.9.x tree, not one tree per version.
+
+`sqlx-orm` 0.9 requires Rust 1.94 or newer, the MSRV of sqlx 0.9.
 
 `sqlx-orm` has `sqlite`, `mysql`, and `postgres` backend features, but **only one backend can be enabled at a time**. `sqlite` is enabled by default. When using MySQL or PostgreSQL, you must also set `default-features = false`; otherwise the default `sqlite` feature and the target backend are enabled together, which fails to compile.
 
@@ -57,8 +59,8 @@ Cargo.toml:
 
 ```toml
 [dependencies]
-sqlx = "0.8"
-sqlx-orm = { version = "0.8", features = ["sqlite"] }
+sqlx = "0.9"
+sqlx-orm = { version = "0.9", features = ["sqlite"] }
 tokio = { version = "1", features = ["full"] }
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -188,10 +190,18 @@ After replacing the connection settings, the ORM calls are the same as in the SQ
 
 ```toml
 [dependencies]
-sqlx = "0.8"
-sqlx-orm = { version = "0.8", default-features = false, features = ["mysql"] }
+sqlx = "0.9"
+sqlx-orm = { version = "0.9", default-features = false, features = ["mysql"] }
 tokio = { version = "1", features = ["full"] }
 ```
+
+MySQL 8 authenticates with `caching_sha2_password` by default. Over a **non-TLS** connection sqlx has to encrypt the password with RSA, and that lives behind a separate sqlx feature. If the connection fails with an RSA/authentication error, enable it on the `sqlx` dependency — Cargo unifies it into the same sqlx build:
+
+```toml
+sqlx = { version = "0.9", features = ["mysql-rsa"] }
+```
+
+TLS connections and unix sockets do not need it.
 
 **2. Start MySQL (Docker)**
 
@@ -230,8 +240,8 @@ After replacing the connection settings, the ORM calls are the same as in the SQ
 
 ```toml
 [dependencies]
-sqlx = "0.8"
-sqlx-orm = { version = "0.8", default-features = false, features = ["postgres"] }
+sqlx = "0.9"
+sqlx-orm = { version = "0.9", default-features = false, features = ["postgres"] }
 tokio = { version = "1", features = ["full"] }
 ```
 

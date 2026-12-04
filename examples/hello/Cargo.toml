@@ -4,11 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-# Outside this repository you would instead write: sqlx-orm = { version = "0.8", features = ["sqlite"] }
+# Outside this repository you would instead write: sqlx-orm = { version = "0.9", features = ["sqlite"] }
 sqlx-orm = { path = "../..", features = ["sqlite"] }
 # `FromRow` is a sqlx derive that expands to `::sqlx::...` paths, so sqlx must be a
 # direct dependency of this crate as well.
-sqlx = "0.8"
+sqlx = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

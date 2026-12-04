@@ -36,20 +36,22 @@
 //!
 //! `sqlite` is enabled by default. Only one backend may be enabled at a time.
 //!
+//! `sqlx-orm` 0.9.x targets sqlx 0.9.x; upgrade both together.
+//!
 //! ```toml
 //! [dependencies]
-//! sqlx = "0.8"
-//! sqlx-orm = "0.8"
+//! sqlx = "0.9"
+//! sqlx-orm = "0.9"
 //! ```
 //!
 //! For MySQL or PostgreSQL, turn off the default features:
 //!
 //! ```toml
 //! # MySQL
-//! sqlx-orm = { version = "0.8", default-features = false, features = ["mysql"] }
+//! sqlx-orm = { version = "0.9", default-features = false, features = ["mysql"] }
 //!
 //! # PostgreSQL
-//! sqlx-orm = { version = "0.8", default-features = false, features = ["postgres"] }
+//! sqlx-orm = { version = "0.9", default-features = false, features = ["postgres"] }
 //! ```
 //!
 //! ## Quick start

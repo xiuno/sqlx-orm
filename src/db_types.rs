@@ -13,7 +13,7 @@ pub type ConnectOptions = sqlx::sqlite::SqliteConnectOptions;
 pub type Row = sqlx::sqlite::SqliteRow;
 /// The arguments type of the enabled backend.
 #[cfg(feature = "sqlite")]
-pub type Arguments = sqlx::sqlite::SqliteArguments<'static>;
+pub type Arguments = sqlx::sqlite::SqliteArguments;
 /// The transaction type of the enabled backend.
 #[cfg(feature = "sqlite")]
 pub type Transaction<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
