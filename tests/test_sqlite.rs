@@ -110,7 +110,7 @@ async fn test_upsert() {
 
     // sqlx_orm::set_global(p); // you can't use set_global() in unit testing
 
-    let affected = table_with(&p, "users")
+    let id = table_with(&p, "users")
         .set("id", 1)
         .set("name", "Bob")
         .set("age", 30)
@@ -118,7 +118,15 @@ async fn test_upsert() {
         .await
         .unwrap();
 
-    assert_eq!(affected, 1);
+    assert_eq!(id, 1);
+
+    let user: User = table_with(&p, "users")
+        .filter("id", 1)
+        .fetch_one()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.name, "Bob");
 }
 
 #[tokio::test]
@@ -498,4 +506,289 @@ async fn test_update_date() {
         .unwrap();
 
     assert_eq!(event.event_date, new_date);
+}
+
+// ─── Edge cases ─────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn test_insert_ignore() {
+    let p = users_pool().await;
+
+    let id = table_with(&p, "users")
+        .set("id", 1)
+        .set("name", "Alice")
+        .set("age", 20)
+        .insert_ignore()
+        .await
+        .unwrap();
+    assert_eq!(id, 1);
+
+    // Duplicate primary key: ignored, row unchanged, returns 0.
+    let ignored = table_with(&p, "users")
+        .set("id", 1)
+        .set("name", "Bob")
+        .set("age", 30)
+        .insert_ignore()
+        .await
+        .unwrap();
+    assert_eq!(ignored, 0);
+
+    let user: User = table_with(&p, "users")
+        .filter("id", 1)
+        .fetch_one()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.name, "Alice");
+
+    // NOT NULL violations are not swallowed any more.
+    let err = table_with(&p, "users").set("age", 1).insert_ignore().await;
+    assert!(err.is_err());
+}
+
+#[tokio::test]
+async fn test_upsert_tx() {
+    let p = users_pool().await;
+
+    let (inserted, updated) = orm::transaction_with(&p, async |tx| {
+        let inserted = tx
+            .table("users")
+            .set("id", 1)
+            .set("name", "Alice")
+            .set("age", 20)
+            .upsert(&["id"])
+            .await?;
+        let updated = tx
+            .table("users")
+            .set("id", 1)
+            .set("name", "Alice2")
+            .set("age", 21)
+            .upsert(&["id"])
+            .await?;
+        Ok((inserted, updated))
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(inserted, 1);
+    assert_eq!(updated, 1);
+
+    let user: User = table_with(&p, "users")
+        .filter("id", 1)
+        .fetch_one()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.name, "Alice2");
+    assert_eq!(user.age, 21);
+}
+
+#[tokio::test]
+async fn test_debug_select() {
+    let p = users_pool().await;
+
+    let sql = table_with(&p, "users")
+        .filter("id", 1)
+        .debug_select()
+        .unwrap();
+    assert_eq!(sql, "SELECT * FROM users WHERE id = ?");
+
+    // Empty IN lists must not become `IN ()`.
+    let sql = table_with(&p, "users")
+        .filter_in("id", Vec::<i64>::new())
+        .debug_select()
+        .unwrap();
+    assert!(sql.contains("1 = 0"), "{sql}");
+
+    // SQLite needs a LIMIT when OFFSET is used.
+    let sql = table_with(&p, "users").offset(5).debug_select().unwrap();
+    assert!(sql.contains("LIMIT -1 OFFSET 5"), "{sql}");
+}
+
+#[tokio::test]
+async fn test_set_expr() {
+    let p = users_pool().await;
+
+    let id = table_with(&p, "users")
+        .set("name", "Alice")
+        .set("age", 20)
+        .set_expr("email", "'set-by-expr'")
+        .insert()
+        .await
+        .unwrap();
+
+    let user: User = table_with(&p, "users")
+        .filter("id", id)
+        .fetch_one()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(user.email.as_deref(), Some("set-by-expr"));
+}
+
+#[tokio::test]
+async fn test_filter_expr() {
+    let p = users_pool().await;
+
+    for (name, age) in [("a", 10), ("b", 20), ("c", 30)] {
+        table_with(&p, "users")
+            .set("name", name)
+            .set("age", age)
+            .insert()
+            .await
+            .unwrap();
+    }
+
+    let users: Vec<User> = table_with(&p, "users")
+        .filter_expr("age > 20")
+        .fetch_all()
+        .await
+        .unwrap();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0].name, "c");
+}
+
+#[tokio::test]
+async fn test_empty_filter_in() {
+    let p = users_pool().await;
+
+    table_with(&p, "users")
+        .set("name", "Alice")
+        .set("age", 20)
+        .insert()
+        .await
+        .unwrap();
+
+    let users: Vec<User> = table_with(&p, "users")
+        .filter_in("id", Vec::<i64>::new())
+        .fetch_all()
+        .await
+        .unwrap();
+    assert!(users.is_empty());
+
+    let count = table_with(&p, "users")
+        .filter_in("id", Vec::<i64>::new())
+        .count()
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn test_offset_without_limit() {
+    let p = users_pool().await;
+
+    for age in 1..=3 {
+        table_with(&p, "users")
+            .set("name", format!("u{age}"))
+            .set("age", age)
+            .insert()
+            .await
+            .unwrap();
+    }
+
+    let users: Vec<User> = table_with(&p, "users")
+        .order_by("id", "ASC")
+        .offset(1)
+        .fetch_all()
+        .await
+        .unwrap();
+    assert_eq!(users.len(), 2);
+    assert_eq!(users[0].age, 2);
+    assert_eq!(users[1].age, 3);
+}
+
+#[tokio::test]
+async fn test_filter_none_is_null() {
+    let p = users_pool().await;
+
+    table_with(&p, "users")
+        .set("name", "no-mail")
+        .set("age", 1)
+        .set("email", Option::<String>::None)
+        .insert()
+        .await
+        .unwrap();
+    table_with(&p, "users")
+        .set("name", "mail")
+        .set("age", 2)
+        .set("email", "a@b.com")
+        .insert()
+        .await
+        .unwrap();
+
+    let users: Vec<User> = table_with(&p, "users")
+        .filter("email", None::<String>)
+        .fetch_all()
+        .await
+        .unwrap();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0].name, "no-mail");
+}
+
+#[tokio::test]
+async fn test_builder_errors() {
+    let p = users_pool().await;
+
+    assert!(table_with(&p, "users").insert().await.is_err());
+    assert!(
+        table_with(&p, "users")
+            .filter("id", 1)
+            .update()
+            .await
+            .is_err()
+    );
+    assert!(
+        table_with(&p, "users")
+            .set("id", 1)
+            .upsert(&["id"])
+            .await
+            .is_err()
+    );
+}
+
+#[allow(deprecated)]
+#[tokio::test]
+async fn test_tx_aliases_and_count() {
+    let p = users_pool().await;
+
+    table_with(&p, "users")
+        .set("name", "Alice")
+        .set("age", 20)
+        .insert()
+        .await
+        .unwrap();
+
+    orm::transaction_with(&p, async |tx| {
+        let all: Vec<User> = tx.table("users").get().await?;
+        assert_eq!(all.len(), 1);
+
+        let one: Option<User> = tx.table("users").first().await?;
+        assert_eq!(one.unwrap().name, "Alice");
+
+        let all: Vec<User> = tx.table("users").fetch_all().await?;
+        assert_eq!(all.len(), 1);
+
+        let one: Option<User> = tx.table("users").fetch_one().await?;
+        assert_eq!(one.unwrap().name, "Alice");
+
+        let one: Option<User> = tx.table("users").fetch_optional().await?;
+        assert_eq!(one.unwrap().name, "Alice");
+
+        let count = tx.table("users").count().await?;
+        assert_eq!(count, 1);
+
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[allow(deprecated)]
+#[tokio::test]
+async fn test_debug_sql_alias() {
+    let p = users_pool().await;
+
+    let sql = table_with(&p, "users").filter("id", 1).debug_sql().unwrap();
+    assert_eq!(sql, "SELECT * FROM users WHERE id = ?");
 }

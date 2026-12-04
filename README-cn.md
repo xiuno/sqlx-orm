@@ -34,7 +34,7 @@
 API 命名尽量简短一致。主要功能：
 
 - ✅ 链式操作，无需手写 SQL，没有多余的空行，代码紧凑清晰。
-- ✅ 常用 CRUD：`insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_all()`, `count()`
+- ✅ 常用 CRUD：`insert()`, `insert_ignore()`, `update()`, `upsert()`, `delete()`, `fetch_one()`, `fetch_optional()`, `fetch_all()`, `count()`
 - ✅ 支持时间类型过滤：`NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`
 - ✅ 支持过滤：`=`, `>`, `<`, `>=`, `<=`, `IN`, `IS NULL`, `IS NOT NULL`
 - ✅ 支持排序和分页：`filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`
@@ -43,6 +43,10 @@ API 命名尽量简短一致。主要功能：
 - ✅ 支持事务：`transaction()`, `transaction_with()`, `Tx`
 - ✅ 参数绑定：`.set()` 通过占位符绑定值，不做字符串拼接
 - ✅ 各功能都有测试覆盖
+
+`insert_ignore()` 只忽略主键/唯一键冲突并返回 `0`，原有行保持不变；其它约束错误（例如 `NOT NULL`）在三个后端上都会照常报错。
+
+`insert()`、`insert_ignore()`、`upsert()` 和 `upsert_tx()` 都以 `i64` 返回行 id。
 
 # 二、用法
 ### SQLite
@@ -182,7 +186,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ### MySQL
 
-连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 MySQL 语法（例如自增主键使用 `AUTO_INCREMENT`）。
+连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 MySQL 语法（例如自增主键使用 `AUTO_INCREMENT`）。`insert()`、`insert_ignore()`、`upsert()` 和 `upsert_tx()` 返回生成的行 id；如果你显式指定了自增值，MySQL 的 `LAST_INSERT_ID()` 会返回 `0`，所以建议让 MySQL 生成 id。
 
 **1. 添加依赖**
 
@@ -193,13 +197,7 @@ sqlx-orm = { version = "0.9", default-features = false, features = ["mysql"] }
 tokio = { version = "1", features = ["full"] }
 ```
 
-MySQL 8 默认使用 `caching_sha2_password` 认证。在**非 TLS** 连接下，sqlx 需要用 RSA 加密密码，这部分能力在 sqlx 的一个独立 feature 里。如果连接时报 RSA/认证相关错误，在你的 `sqlx` 依赖上打开它即可（Cargo 会把 feature 合并到同一份 sqlx 构建里）：
-
-```toml
-sqlx = { version = "0.9", features = ["mysql-rsa"] }
-```
-
-TLS 连接和 unix socket 不需要它。
+MySQL 8 默认使用 `caching_sha2_password` 认证。在**非 TLS** 连接下，sqlx 需要用 RSA 加密密码；`sqlx-orm` 的 `mysql` feature 已经帮你打开了 sqlx 的 `mysql-rsa`，开箱即用，不需要再给自己的 `sqlx` 依赖加 feature。
 
 **2. 启动 MySQL（Docker）**
 
@@ -231,7 +229,7 @@ async fn main() -> Result<(), orm::SqlxOrmError> {
 
 ### PostgreSQL
 
-连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 PostgreSQL 语法。`insert()` 和 `upsert_tx()` 以 `i64` 返回主键，因此自增主键建议使用 `BIGSERIAL`；如果使用 `SERIAL`（INT4），需要自行处理 `int4` 到 `i64` 的转换。
+连接方式替换后，ORM 的调用方式与 SQLite 一致；但建表 DDL 需要改成 PostgreSQL 语法。`insert()`、`insert_ignore()`、`upsert()` 和 `upsert_tx()` 都以 `i64` 返回主键，因此自增主键建议使用 `BIGSERIAL`；如果使用 `SERIAL`（INT4），需要自行处理 `int4` 到 `i64` 的转换。
 
 **1. 添加依赖**
 

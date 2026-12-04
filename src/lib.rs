@@ -116,7 +116,7 @@
 //! | Task | Methods |
 //! | --- | --- |
 //! | Entry points | [`table`], [`table_with`], [`connect`], [`set_global`] |
-//! | CRUD | [`Query::insert`], [`Query::insert_ignore`], [`Query::update`], [`Query::upsert`], [`Query::delete`], [`Query::count`], [`Query::fetch_one`], [`Query::fetch_all`] |
+//! | CRUD | [`Query::insert`], [`Query::insert_ignore`], [`Query::update`], [`Query::upsert`], [`Query::delete`], [`Query::count`], [`Query::fetch_one`], [`Query::fetch_optional`], [`Query::fetch_all`] |
 //! | Filters | [`Query::filter`], [`Query::filter_op`], [`Query::filter_in`], [`Query::filter_null`], [`Query::filter_not_null`], [`Query::filter_expr`] |
 //! | Ordering | [`Query::order_by`], [`Query::limit`], [`Query::offset`] |
 //! | Raw SQL | [`execute`], [`execute_script`] |
@@ -128,7 +128,7 @@
 //! ## Features
 //!
 //! - Backends: `sqlite` (default), `mysql`, `postgres` — choose exactly one.
-//! - Runtimes: `runtime-tokio` (default) or `runtime-async-std`.
+//! - Runtime: `tokio` only; it is always enabled, no runtime feature is needed.
 //!
 //! See the [README](https://github.com/xiuno/sqlx-orm/blob/main/README.md) for
 //! backend-specific URLs and DDL.
@@ -147,7 +147,7 @@ pub use db_types::{Arguments, ConnectOptions, Pool, PoolOptions, Row, Transactio
 pub use error::SqlxOrmError;
 pub use query::Query;
 pub use transaction::{Tx, TxQuery, transaction, transaction_with};
-pub use types::{IntoValue, Value};
+pub use types::{IntoValue, NullType, Value};
 
 /// Re-export of `sqlx`, so `sqlx-orm` and direct sqlx usage share one version.
 ///

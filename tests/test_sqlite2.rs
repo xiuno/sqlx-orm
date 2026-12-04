@@ -249,7 +249,11 @@ async fn test_count() {
 
     assert_eq!(count, 3);
 
-    let count = table_with(&p, "users").filter("gid", 0).count().await.unwrap();
+    let count = table_with(&p, "users")
+        .filter("gid", 0)
+        .count()
+        .await
+        .unwrap();
 
     assert_eq!(count, 2);
 }

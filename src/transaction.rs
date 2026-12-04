@@ -166,9 +166,15 @@ impl<'a> TxQuery<'a> {
     }
 
     /// Set `updated_at` to now on update if it was not set explicitly.
-    pub fn auto_timestamps(mut self) -> Self {
+    pub fn auto_updated_at(mut self) -> Self {
         self.query = self.query.auto_updated_at();
         self
+    }
+
+    /// Deprecated alias of [`TxQuery::auto_updated_at`].
+    #[deprecated(note = "renamed to `auto_updated_at`")]
+    pub fn auto_timestamps(self) -> Self {
+        self.auto_updated_at()
     }
 
     /// Insert a row and return its generated primary key.
@@ -196,20 +202,51 @@ impl<'a> TxQuery<'a> {
         self.query.count_tx(self.tx).await
     }
 
+    /// Render the `SELECT` statement this query would run; for debugging only.
+    pub fn debug_select(&self) -> Result<String, SqlxOrmError> {
+        self.query.debug_select()
+    }
+
     /// Fetch all matching rows. Alias of [`Query::fetch_all`].
-    pub async fn get<T>(self) -> Result<Vec<T>, SqlxOrmError>
+    pub async fn fetch_all<T>(self) -> Result<Vec<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
     {
         self.query.fetch_all_tx(self.tx).await
     }
 
-    /// Fetch the first matching row. Alias of [`Query::fetch_one`].
-    pub async fn first<T>(self) -> Result<Option<T>, SqlxOrmError>
+    /// Deprecated alias of [`TxQuery::fetch_all`].
+    #[deprecated(note = "renamed to `fetch_all`")]
+    pub async fn get<T>(self) -> Result<Vec<T>, SqlxOrmError>
+    where
+        T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
+    {
+        self.fetch_all().await
+    }
+
+    /// Fetch the first matching row, or `None` if nothing matches.
+    pub async fn fetch_one<T>(self) -> Result<Option<T>, SqlxOrmError>
     where
         T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
     {
         self.query.fetch_one_tx(self.tx).await
+    }
+
+    /// Alias of [`TxQuery::fetch_one`]; returns `None` when no row matches.
+    pub async fn fetch_optional<T>(self) -> Result<Option<T>, SqlxOrmError>
+    where
+        T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
+    {
+        self.fetch_one().await
+    }
+
+    /// Deprecated alias of [`TxQuery::fetch_one`].
+    #[deprecated(note = "renamed to `fetch_optional`")]
+    pub async fn first<T>(self) -> Result<Option<T>, SqlxOrmError>
+    where
+        T: for<'r> sqlx::FromRow<'r, crate::db_types::Row> + Send + Unpin,
+    {
+        self.fetch_optional().await
     }
 
     /// Insert, or update on a conflict of `conflict_cols`; returns the row id.

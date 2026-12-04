@@ -10,8 +10,10 @@ static POOL: RwLock<Option<Pool>> = RwLock::new(None);
 /// The URL format is the same as in sqlx, for example `sqlite::memory:`,
 /// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(feature = "sqlite")]
-pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    sqlx::SqlitePool::connect(url).await
+pub async fn connect(url: &str) -> Result<Pool, SqlxOrmError> {
+    sqlx::SqlitePool::connect(url)
+        .await
+        .map_err(SqlxOrmError::from)
 }
 
 /// Connect to the database selected by the enabled backend feature.
@@ -19,8 +21,10 @@ pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
 /// The URL format is the same as in sqlx, for example `sqlite::memory:`,
 /// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(all(feature = "mysql", not(feature = "sqlite")))]
-pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    sqlx::MySqlPool::connect(url).await
+pub async fn connect(url: &str) -> Result<Pool, SqlxOrmError> {
+    sqlx::MySqlPool::connect(url)
+        .await
+        .map_err(SqlxOrmError::from)
 }
 
 /// Connect to the database selected by the enabled backend feature.
@@ -28,8 +32,8 @@ pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
 /// The URL format is the same as in sqlx, for example `sqlite::memory:`,
 /// `mysql://user:pass@localhost/db` or `postgres://user:pass@localhost/db`.
 #[cfg(all(feature = "postgres", not(any(feature = "sqlite", feature = "mysql"))))]
-pub async fn connect(url: &str) -> Result<Pool, sqlx::Error> {
-    sqlx::PgPool::connect(url).await
+pub async fn connect(url: &str) -> Result<Pool, SqlxOrmError> {
+    sqlx::PgPool::connect(url).await.map_err(SqlxOrmError::from)
 }
 
 /// Set or replace the global pool used by [`table`](crate::table), [`execute`] and
