@@ -22,19 +22,19 @@ async fn execute_script_runs_every_statement() {
     let pool = scripts_pool().await;
 
     // 一个脚本里三条语句，全部都要执行（不是只执行第一条）
-    let rows = orm::execute_script_with(
-        &pool,
-        "
+    let rows = orm::pool(&pool)
+        .execute_script(
+            "
         INSERT INTO scripts (name) VALUES ('a');
         INSERT INTO scripts (name) VALUES ('b');
         INSERT INTO scripts (name) VALUES ('c');
         ",
-    )
-    .await
-    .unwrap();
+        )
+        .await
+        .unwrap();
 
     assert_eq!(rows, 3);
-    assert_eq!(orm::table_with(&pool, "scripts").count().await.unwrap(), 3);
+    assert_eq!(orm::pool(&pool).table("scripts").count().await.unwrap(), 3);
 }
 
 #[tokio::test]
@@ -42,16 +42,16 @@ async fn execute_script_aborts_at_the_bad_statement() {
     let pool = scripts_pool().await;
 
     // 失败前已执行的语句会保留（脚本不是包在一个事务里的）
-    let err = orm::execute_script_with(
-        &pool,
-        "INSERT INTO scripts (name) VALUES ('kept');
+    let err = orm::pool(&pool)
+        .execute_script(
+            "INSERT INTO scripts (name) VALUES ('kept');
          INSERT INTO missing_table (x) VALUES (1);",
-    )
-    .await
-    .unwrap_err();
+        )
+        .await
+        .unwrap_err();
 
     assert!(err.to_string().contains("missing_table"), "{err}");
-    assert_eq!(orm::table_with(&pool, "scripts").count().await.unwrap(), 1);
+    assert_eq!(orm::pool(&pool).table("scripts").count().await.unwrap(), 1);
 }
 
 #[tokio::test]
@@ -67,7 +67,7 @@ async fn long_script_error_keeps_sql_short() {
 
     assert!(script.chars().count() > 10_000);
 
-    let err = orm::execute_script_with(&pool, &script).await.unwrap_err();
+    let err = orm::pool(&pool).execute_script(&script).await.unwrap_err();
 
     assert!(
         err.sql.chars().count() <= 500 + 32,

@@ -52,7 +52,8 @@ pub async fn pool_with(schema: &[&str]) -> orm::Pool {
     let pool = pool().await;
 
     for sql in schema {
-        orm::execute_with(&pool, sql)
+        orm::pool(&pool)
+            .execute(sql)
             .await
             .unwrap_or_else(|e| panic!("failed to apply schema: {e}\n{sql}"));
     }
@@ -71,7 +72,8 @@ pub async fn truncate(pool: &orm::Pool, table: &str) {
     #[cfg(feature = "postgres")]
     let sql = format!("TRUNCATE TABLE {table} RESTART IDENTITY CASCADE");
 
-    orm::execute_with(pool, &sql)
+    orm::pool(pool)
+        .execute(&sql)
         .await
         .unwrap_or_else(|e| panic!("failed to truncate {table}: {e}"));
 }

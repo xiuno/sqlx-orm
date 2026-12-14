@@ -26,7 +26,7 @@ async fn set_global_last_wins_and_keeps_in_flight_transaction() {
     // The in-flight transaction still commits to the old pool.
     tx.commit().await.unwrap();
 
-    let old_count = orm::table_with(&previous, "users").count().await.unwrap();
+    let old_count = orm::pool(&previous).table("users").count().await.unwrap();
     assert_eq!(old_count, 1);
 
     // New global operations use the new pool, where `users` does not exist.

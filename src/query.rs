@@ -12,10 +12,10 @@ fn builder_error(msg: &str) -> SqlxOrmError {
 /// A chainable query on a single table.
 ///
 /// Create one with [`table`](crate::table) (global pool) or
-/// [`table_with`](crate::table_with) (explicit pool), then chain `set`, `filter`,
-/// `order_by`, ... and finish with a terminal method such as [`Query::insert`],
-/// [`Query::update`], [`Query::delete`], [`Query::fetch_one`] or
-/// [`Query::fetch_all`].
+/// [`pool`](crate::pool) (explicit pool: `orm::pool(&pool).table("users")`),
+/// then chain `set`, `filter`, `order_by`, ... and finish with a terminal
+/// method such as [`Query::insert`], [`Query::update`], [`Query::delete`],
+/// [`Query::fetch_one`] or [`Query::fetch_all`].
 #[derive(Debug, Clone)]
 pub struct Query {
     pool: Option<Pool>,
@@ -42,15 +42,40 @@ impl Query {
         }
     }
 
-    pub(crate) fn with_pool(mut self, pool: Pool) -> Self {
-        self.pool = Some(pool);
+    /// Run this query on `pool` instead of the global pool.
+    ///
+    /// Cloning a pool is cheap, so this only increments an internal `Arc`.
+    /// A pool passed here wins over the global pool, and also makes the query
+    /// usable when [`set_global`](crate::set_global) was never called.
+    ///
+    /// ```no_run
+    /// # use sqlx_orm as orm;
+    /// # async fn example(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
+    /// let count = orm::table("users").pool(pool).count().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn pool(mut self, pool: &Pool) -> Self {
+        self.pool = Some(pool.clone());
+        self
+    }
+
+    /// Capture the global pool, if any, at creation time.
+    ///
+    /// Used by [`table`](crate::table): a query keeps the global pool that was
+    /// current when it was created, even if [`set_global`](crate::set_global)
+    /// replaces it later. When no global pool is set, the query keeps no pool
+    /// and the terminal method panics unless [`Query::pool`] supplies one.
+    pub(crate) fn use_global_pool(mut self) -> Self {
+        self.pool = crate::connection::try_get_pool();
         self
     }
 
     fn get_pool(&self) -> &Pool {
-        self.pool
-            .as_ref()
-            .expect("Pool not set. Use table() or table_with() to start a query.")
+        self.pool.as_ref().expect(
+            "No pool for this query. Call set_global() first, or pass one with \
+             pool(&pool).table(...) / Query::pool(&pool).",
+        )
     }
 
     /// Set `col` to a bound value.

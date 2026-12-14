@@ -1,7 +1,7 @@
 // tests/test_postgres.rs
 #![cfg(feature = "postgres")]
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use sqlx_orm::{self as orm, table_with};
+use sqlx_orm as orm;
 
 mod helper;
 
@@ -80,7 +80,8 @@ async fn test_all_postgres() {
 }
 
 async fn test_insert_and_first(p: &orm::Pool) {
-    let id = table_with(p, "users")
+    let id = orm::pool(p)
+        .table("users")
         .set("name", "Alice")
         .set("age", 25)
         .set("email", "alice@test.com")
@@ -90,7 +91,8 @@ async fn test_insert_and_first(p: &orm::Pool) {
 
     assert!(id > 0);
 
-    let user: User = table_with(p, "users")
+    let user: User = orm::pool(p)
+        .table("users")
         .filter("id", id)
         .fetch_one::<User>()
         .await
@@ -103,14 +105,16 @@ async fn test_insert_and_first(p: &orm::Pool) {
 }
 
 async fn test_update(p: &orm::Pool) {
-    let id = table_with(p, "users")
+    let id = orm::pool(p)
+        .table("users")
         .set("name", "Bob")
         .set("age", 30)
         .insert()
         .await
         .unwrap();
 
-    let affected = table_with(p, "users")
+    let affected = orm::pool(p)
+        .table("users")
         .set("age", 31)
         .set("email", "bob@test.com")
         .filter("id", id)
@@ -120,7 +124,8 @@ async fn test_update(p: &orm::Pool) {
 
     assert_eq!(affected, 1);
 
-    let user: User = table_with(p, "users")
+    let user: User = orm::pool(p)
+        .table("users")
         .filter("id", id)
         .fetch_one::<User>()
         .await
@@ -131,37 +136,42 @@ async fn test_update(p: &orm::Pool) {
 }
 
 async fn test_delete_and_count(p: &orm::Pool) {
-    table_with(p, "users")
+    orm::pool(p)
+        .table("users")
         .set("name", "A")
         .set("age", 1)
         .insert()
         .await
         .unwrap();
-    table_with(p, "users")
+    orm::pool(p)
+        .table("users")
         .set("name", "B")
         .set("age", 2)
         .insert()
         .await
         .unwrap();
-    table_with(p, "users")
+    orm::pool(p)
+        .table("users")
         .set("name", "C")
         .set("age", 3)
         .insert()
         .await
         .unwrap();
 
-    assert_eq!(table_with(p, "users").count().await.unwrap(), 3);
-    table_with(p, "users")
+    assert_eq!(orm::pool(p).table("users").count().await.unwrap(), 3);
+    orm::pool(p)
+        .table("users")
         .filter("name", "B")
         .delete()
         .await
         .unwrap();
-    assert_eq!(table_with(p, "users").count().await.unwrap(), 2);
+    assert_eq!(orm::pool(p).table("users").count().await.unwrap(), 2);
 }
 
 async fn test_get_with_conditions(p: &orm::Pool) {
     for i in 1..=5 {
-        table_with(p, "users")
+        orm::pool(p)
+            .table("users")
             .set("name", format!("User{}", i))
             .set("age", i * 10)
             .insert()
@@ -169,7 +179,8 @@ async fn test_get_with_conditions(p: &orm::Pool) {
             .unwrap();
     }
 
-    let users: Vec<User> = table_with(p, "users")
+    let users: Vec<User> = orm::pool(p)
+        .table("users")
         .filter_op("age", ">", 20)
         .order_by("age", "ASC")
         .fetch_all()
@@ -183,7 +194,8 @@ async fn test_get_with_conditions(p: &orm::Pool) {
 
 async fn test_filter_in(p: &orm::Pool) {
     for i in 1..=5 {
-        table_with(p, "users")
+        orm::pool(p)
+            .table("users")
             .set("name", format!("U{}", i))
             .set("age", i)
             .insert()
@@ -191,7 +203,8 @@ async fn test_filter_in(p: &orm::Pool) {
             .unwrap();
     }
 
-    let users: Vec<User> = table_with(p, "users")
+    let users: Vec<User> = orm::pool(p)
+        .table("users")
         .filter_in("age", vec![1, 3, 5])
         .order_by("age", "ASC")
         .fetch_all()
@@ -205,13 +218,15 @@ async fn test_filter_in(p: &orm::Pool) {
 }
 
 async fn test_null_filter(p: &orm::Pool) {
-    table_with(p, "users")
+    orm::pool(p)
+        .table("users")
         .set("name", "NoEmail")
         .set("age", 20)
         .insert()
         .await
         .unwrap();
-    table_with(p, "users")
+    orm::pool(p)
+        .table("users")
         .set("name", "HasEmail")
         .set("age", 20)
         .set("email", "a@b.com")
@@ -219,7 +234,8 @@ async fn test_null_filter(p: &orm::Pool) {
         .await
         .unwrap();
 
-    let null: Vec<User> = table_with(p, "users")
+    let null: Vec<User> = orm::pool(p)
+        .table("users")
         .filter_null("email")
         .fetch_all()
         .await
@@ -227,7 +243,8 @@ async fn test_null_filter(p: &orm::Pool) {
     assert_eq!(null.len(), 1);
     assert_eq!(null[0].name, "NoEmail");
 
-    let not_null: Vec<User> = table_with(p, "users")
+    let not_null: Vec<User> = orm::pool(p)
+        .table("users")
         .filter_not_null("email")
         .fetch_all()
         .await
@@ -238,7 +255,8 @@ async fn test_null_filter(p: &orm::Pool) {
 
 async fn test_limit_offset(p: &orm::Pool) {
     for i in 1..=10 {
-        table_with(p, "users")
+        orm::pool(p)
+            .table("users")
             .set("name", format!("P{}", i))
             .set("age", i)
             .insert()
@@ -246,7 +264,8 @@ async fn test_limit_offset(p: &orm::Pool) {
             .unwrap();
     }
 
-    let page: Vec<User> = table_with(p, "users")
+    let page: Vec<User> = orm::pool(p)
+        .table("users")
         .order_by("age", "ASC")
         .limit(3)
         .offset(2)
@@ -261,7 +280,8 @@ async fn test_limit_offset(p: &orm::Pool) {
 
 async fn test_option_null_insert(p: &orm::Pool) {
     let email: Option<&str> = None;
-    table_with(p, "users")
+    orm::pool(p)
+        .table("users")
         .set("name", "Test")
         .set("age", 1)
         .set("email", email)
@@ -269,7 +289,8 @@ async fn test_option_null_insert(p: &orm::Pool) {
         .await
         .unwrap();
 
-    let user: User = table_with(p, "users")
+    let user: User = orm::pool(p)
+        .table("users")
         .filter("name", "Test")
         .fetch_one::<User>()
         .await
@@ -279,7 +300,8 @@ async fn test_option_null_insert(p: &orm::Pool) {
 }
 
 async fn test_upsert(p: &orm::Pool) {
-    let id = table_with(p, "users")
+    let id = orm::pool(p)
+        .table("users")
         .set("id", 1)
         .set("name", "Bob")
         .set("age", 30)
@@ -289,7 +311,8 @@ async fn test_upsert(p: &orm::Pool) {
     assert_eq!(id, 1);
 
     // Second upsert must update the same row and return the same id.
-    let id = table_with(p, "users")
+    let id = orm::pool(p)
+        .table("users")
         .set("id", 1)
         .set("name", "Bob2")
         .set("age", 31)
@@ -298,7 +321,8 @@ async fn test_upsert(p: &orm::Pool) {
         .unwrap();
     assert_eq!(id, 1);
 
-    let user: User = table_with(p, "users")
+    let user: User = orm::pool(p)
+        .table("users")
         .filter("id", 1)
         .fetch_one()
         .await
@@ -309,24 +333,26 @@ async fn test_upsert(p: &orm::Pool) {
 }
 
 async fn test_upsert_tx(p: &orm::Pool) {
-    let id = orm::transaction_with(p, async |tx| {
-        tx.table("users")
-            .set("id", 2)
-            .set("name", "InTx")
-            .set("age", 40)
-            .upsert(&["id"])
-            .await
-    })
-    .await
-    .unwrap();
+    let id = orm::pool(p)
+        .transaction(async |tx| {
+            tx.table("users")
+                .set("id", 2)
+                .set("name", "InTx")
+                .set("age", 40)
+                .upsert(&["id"])
+                .await
+        })
+        .await
+        .unwrap();
     assert_eq!(id, 2);
 
-    let count = table_with(p, "users").count().await.unwrap();
+    let count = orm::pool(p).table("users").count().await.unwrap();
     assert_eq!(count, 1);
 }
 
 async fn test_insert_ignore(p: &orm::Pool) {
-    let id = table_with(p, "users")
+    let id = orm::pool(p)
+        .table("users")
         .set("id", 1)
         .set("name", "Alice")
         .set("age", 20)
@@ -335,7 +361,8 @@ async fn test_insert_ignore(p: &orm::Pool) {
         .unwrap();
     assert_eq!(id, 1);
 
-    let ignored = table_with(p, "users")
+    let ignored = orm::pool(p)
+        .table("users")
         .set("id", 1)
         .set("name", "Other")
         .set("age", 30)
@@ -344,7 +371,7 @@ async fn test_insert_ignore(p: &orm::Pool) {
         .unwrap();
     assert_eq!(ignored, 0);
 
-    let count = table_with(p, "users").count().await.unwrap();
+    let count = orm::pool(p).table("users").count().await.unwrap();
     assert_eq!(count, 1);
 }
 
@@ -356,7 +383,8 @@ async fn test_date_insert_and_query(p: &orm::Pool) {
         NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
     );
 
-    let id = table_with(p, "events")
+    let id = orm::pool(p)
+        .table("events")
         .set("title", "Conference")
         .set("event_date", date)
         .set("event_time", time)
@@ -367,7 +395,8 @@ async fn test_date_insert_and_query(p: &orm::Pool) {
 
     assert!(id > 0);
 
-    let event: Event = table_with(p, "events")
+    let event: Event = orm::pool(p)
+        .table("events")
         .filter("id", id)
         .fetch_one::<Event>()
         .await
@@ -389,7 +418,8 @@ async fn test_date_filter(p: &orm::Pool) {
 
     for (i, date) in dates.iter().enumerate() {
         let created = NaiveDateTime::new(*date, NaiveTime::from_hms_opt(9, 0, 0).unwrap());
-        table_with(p, "events")
+        orm::pool(p)
+            .table("events")
             .set("title", format!("Event{}", i + 1))
             .set("event_date", *date)
             .set("created_at", created)
@@ -398,7 +428,8 @@ async fn test_date_filter(p: &orm::Pool) {
             .unwrap();
     }
 
-    let events: Vec<Event> = table_with(p, "events")
+    let events: Vec<Event> = orm::pool(p)
+        .table("events")
         .filter("event_date", NaiveDate::from_ymd_opt(2025, 3, 20).unwrap())
         .fetch_all()
         .await
@@ -408,7 +439,8 @@ async fn test_date_filter(p: &orm::Pool) {
     assert_eq!(events[0].title, "Event2");
 
     let cutoff = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
-    let events: Vec<Event> = table_with(p, "events")
+    let events: Vec<Event> = orm::pool(p)
+        .table("events")
         .filter_op("event_date", ">=", cutoff)
         .order_by("event_date", "ASC")
         .fetch_all()
@@ -435,7 +467,8 @@ async fn test_datetime_filter(p: &orm::Pool) {
     );
 
     for (i, dt) in [dt1, dt2, dt3].iter().enumerate() {
-        table_with(p, "events")
+        orm::pool(p)
+            .table("events")
             .set("title", format!("Evt{}", i + 1))
             .set("event_date", dt.date())
             .set("created_at", *dt)
@@ -449,7 +482,8 @@ async fn test_datetime_filter(p: &orm::Pool) {
         NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
     );
 
-    let events: Vec<Event> = table_with(p, "events")
+    let events: Vec<Event> = orm::pool(p)
+        .table("events")
         .filter_op("created_at", ">", cutoff)
         .order_by("created_at", "ASC")
         .fetch_all()
@@ -466,7 +500,8 @@ async fn test_optional_time_null(p: &orm::Pool) {
     let created = NaiveDateTime::new(date, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
 
     let time: Option<NaiveTime> = None;
-    table_with(p, "events")
+    orm::pool(p)
+        .table("events")
         .set("title", "NoTime")
         .set("event_date", date)
         .set("event_time", time)
@@ -475,7 +510,8 @@ async fn test_optional_time_null(p: &orm::Pool) {
         .await
         .unwrap();
 
-    table_with(p, "events")
+    orm::pool(p)
+        .table("events")
         .set("title", "WithTime")
         .set("event_date", date)
         .set("event_time", NaiveTime::from_hms_opt(18, 0, 0).unwrap())
@@ -484,7 +520,8 @@ async fn test_optional_time_null(p: &orm::Pool) {
         .await
         .unwrap();
 
-    let null_time: Vec<Event> = table_with(p, "events")
+    let null_time: Vec<Event> = orm::pool(p)
+        .table("events")
         .filter_null("event_time")
         .fetch_all()
         .await
@@ -493,7 +530,8 @@ async fn test_optional_time_null(p: &orm::Pool) {
     assert_eq!(null_time[0].title, "NoTime");
     assert_eq!(null_time[0].event_time, None);
 
-    let has_time: Vec<Event> = table_with(p, "events")
+    let has_time: Vec<Event> = orm::pool(p)
+        .table("events")
         .filter_not_null("event_time")
         .fetch_all()
         .await
@@ -510,7 +548,8 @@ async fn test_update_date(p: &orm::Pool) {
     let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
     let created = NaiveDateTime::new(date, NaiveTime::from_hms_opt(0, 0, 0).unwrap());
 
-    let id = table_with(p, "events")
+    let id = orm::pool(p)
+        .table("events")
         .set("title", "Original")
         .set("event_date", date)
         .set("created_at", created)
@@ -519,7 +558,8 @@ async fn test_update_date(p: &orm::Pool) {
         .unwrap();
 
     let new_date = NaiveDate::from_ymd_opt(2025, 12, 25).unwrap();
-    let affected = table_with(p, "events")
+    let affected = orm::pool(p)
+        .table("events")
         .set("event_date", new_date)
         .filter("id", id)
         .update()
@@ -528,7 +568,8 @@ async fn test_update_date(p: &orm::Pool) {
 
     assert_eq!(affected, 1);
 
-    let event: Event = table_with(p, "events")
+    let event: Event = orm::pool(p)
+        .table("events")
         .filter("id", id)
         .fetch_one::<Event>()
         .await

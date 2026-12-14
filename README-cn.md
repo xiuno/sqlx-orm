@@ -41,7 +41,7 @@ API 命名尽量简短一致。主要功能：
 - ✅ 支持排序和分页：`filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`
 - ✅ 支持执行单条/多条 SQL：`execute()`, `execute_script()`
 - ✅ 支持自定义连接参数：`orm::ConnectOptions`, `orm::PoolOptions`
-- ✅ 支持事务：`transaction()`, `transaction_with()`, `Tx`
+- ✅ 支持事务：`transaction()`、`orm::pool(&pool).transaction()`、`Tx`
 - ✅ 参数绑定：`.set()` 通过占位符绑定值，不做字符串拼接
 - ✅ 各功能都有测试覆盖
 
@@ -320,24 +320,27 @@ async fn main() -> Result<(), sqlx::Error> {
 
 推荐使用 `orm::set_global()` 来简化代码。它可以多次调用，以最后一次为准；旧 pool 会作为 `Option<Pool>` 返回，调用方可以自行关闭。已经开始的查询/事务仍使用旧 pool，不会被中断。
 
-如果你有多个连接池，可以显式指定 pool，一般在方法名后加 `_with()`，第一个参数就是 pool。例如：
+如果你有多个连接池，用 `orm::pool(&pool)` 把后续操作都绑定到这个 pool，写法和全局 API 一一对应：
 
 ```rust
 use sqlx_orm as orm;
 
 async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
-    let _count = orm::table_with(pool, "users").count().await?;
+    let db = orm::pool(pool);
 
-    orm::execute_with(pool, "CREATE TABLE IF NOT EXISTS a (id INTEGER)").await?;
+    let _count = db.table("users").count().await?;
+    // 单条查询也可以中途用 Query::pool() 指定 pool。
+    let _count = orm::table("users").pool(pool).count().await?;
 
-    orm::execute_script_with(
-        pool,
+    db.execute("CREATE TABLE IF NOT EXISTS a (id INTEGER)").await?;
+
+    db.execute_script(
         "CREATE TABLE IF NOT EXISTS b (id INTEGER);
          CREATE TABLE IF NOT EXISTS c (id INTEGER);",
     )
     .await?;
 
-    let _id = orm::transaction_with(pool, async |tx| {
+    let _id = db.transaction(async |tx| {
         tx.table("users").set("name", "Alice").insert().await
     })
     .await?;
@@ -345,6 +348,8 @@ async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
     Ok(())
 }
 ```
+
+`orm::pool(&pool)` 是 `table`、`execute`、`execute_script`、`transaction` 的显式 pool 版本。旧的 `table_with()`、`execute_with()`、`execute_script_with()`、`transaction_with()` 和 `Tx::begin_with()` 仍然可用，但已标记为 deprecated。
 
 # 四、sqlx 和 sqlx-orm 风格对比
 

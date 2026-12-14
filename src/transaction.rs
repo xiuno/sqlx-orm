@@ -6,9 +6,9 @@ use crate::query::Query;
 
 /// An open transaction.
 ///
-/// Prefer [`transaction`] or [`transaction_with`], which commit on success and
-/// roll back on error. Use [`Tx::begin`] / [`Tx::begin_with`] directly only
-/// when you need to control `commit` and `rollback` yourself.
+/// Prefer [`transaction`] or [`crate::Db::transaction`], which commit on
+/// success and roll back on error. Use [`Tx::begin`] / [`crate::Db::begin`]
+/// directly only when you need to control `commit` and `rollback` yourself.
 pub struct Tx {
     inner: Option<Transaction<'static>>,
 }
@@ -16,16 +16,24 @@ pub struct Tx {
 impl Tx {
     /// Begin a transaction on the global pool (see [`set_global`](crate::set_global)).
     pub async fn begin() -> Result<Tx, SqlxOrmError> {
-        let pool = get_pool();
-        Tx::begin_with(&pool).await
+        Tx::begin_on(&get_pool()).await
     }
 
-    /// Begin a transaction on an explicit pool.
-    pub async fn begin_with(pool: &Pool) -> Result<Tx, SqlxOrmError> {
+    /// Begin a transaction on `pool`.
+    pub(crate) async fn begin_on(pool: &Pool) -> Result<Tx, SqlxOrmError> {
         // `Pool::begin()` already returns `Transaction<'static>`, because the
         // transaction owns a `PoolConnection` (and thus keeps the pool alive).
         let tx = pool.begin().await?;
         Ok(Tx { inner: Some(tx) })
+    }
+
+    /// Begin a transaction on an explicit pool.
+    ///
+    /// Deprecated: use [`pool`](crate::pool) instead, e.g.
+    /// `orm::pool(&pool).begin()`.
+    #[deprecated(since = "0.9.3", note = "use `pool(&pool).begin()` instead")]
+    pub async fn begin_with(pool: &Pool) -> Result<Tx, SqlxOrmError> {
+        Tx::begin_on(pool).await
     }
 
     /// Run a query inside this transaction.
@@ -63,25 +71,37 @@ impl Drop for Tx {
 /// Convenience function on the global pool: auto-commits on success,
 /// auto-rollbacks on error.
 ///
-/// Use [`transaction_with`] to run the closure against an explicit pool.
+/// Use [`crate::Db::transaction`] to run the closure against an explicit pool.
 pub async fn transaction<F, T>(f: F) -> Result<T, SqlxOrmError>
 where
     F: for<'a> AsyncFnOnce(&'a mut Tx) -> Result<T, SqlxOrmError>,
 {
-    let pool = get_pool();
-    transaction_with(&pool, f).await
+    transaction_on(&get_pool(), f).await
+}
+
+/// Run `f` inside a transaction on `pool`; commits on success, rolls back on
+/// error.
+pub(crate) async fn transaction_on<F, T>(pool: &Pool, f: F) -> Result<T, SqlxOrmError>
+where
+    F: for<'a> AsyncFnOnce(&'a mut Tx) -> Result<T, SqlxOrmError>,
+{
+    let mut tx = Tx::begin_on(pool).await?;
+    let result = f(&mut tx).await?;
+    tx.commit().await?;
+    Ok(result)
 }
 
 /// Convenience function on an explicit pool: auto-commits on success,
 /// auto-rollbacks on error.
+///
+/// Deprecated: use [`pool`](crate::pool) instead, e.g.
+/// `orm::pool(&pool).transaction(f)`.
+#[deprecated(since = "0.9.3", note = "use `pool(&pool).transaction(f)` instead")]
 pub async fn transaction_with<F, T>(pool: &Pool, f: F) -> Result<T, SqlxOrmError>
 where
     F: for<'a> AsyncFnOnce(&'a mut Tx) -> Result<T, SqlxOrmError>,
 {
-    let mut tx = Tx::begin_with(pool).await?;
-    let result = f(&mut tx).await?;
-    tx.commit().await?;
-    Ok(result)
+    transaction_on(pool, f).await
 }
 
 /// A [`Query`] bound to an open transaction.
