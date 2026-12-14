@@ -41,7 +41,7 @@ The API is intentionally short and consistent. Main features:
 - ✅ Sorting and pagination: `filter()`, `filter_op()`, `filter_in()`, `filter_null()`, `filter_not_null()`, `filter_expr()`, `order_by()`, `limit()`, `offset()`
 - ✅ Single- and multi-statement SQL: `execute()`, `execute_script()`
 - ✅ Custom connection options: `orm::ConnectOptions`, `orm::PoolOptions`
-- ✅ Transactions: `transaction()`, `transaction_with()`, `Tx`
+- ✅ Transactions: `transaction()`, `orm::pool(&pool).transaction()`, `Tx`
 - ✅ Parameter binding: `.set()` binds values through placeholders instead of concatenating strings
 - ✅ Test coverage for the features above
 
@@ -323,24 +323,27 @@ async fn main() -> Result<(), sqlx::Error> {
 
 Using `orm::set_global()` is recommended for convenience. It may be called multiple times; the last call wins. The previous pool is returned as `Option<Pool>`, so the caller can close it if needed. Queries and transactions that already started keep using the old pool and are not interrupted.
 
-If you have multiple pools, pass one explicitly. Methods that accept a pool usually have a `_with()` suffix, and the pool is the first argument. For example:
+If you have multiple pools, `orm::pool(&pool)` binds every following operation to that pool, mirroring the global API:
 
 ```rust
 use sqlx_orm as orm;
 
 async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
-    let _count = orm::table_with(pool, "users").count().await?;
+    let db = orm::pool(pool);
 
-    orm::execute_with(pool, "CREATE TABLE IF NOT EXISTS a (id INTEGER)").await?;
+    let _count = db.table("users").count().await?;
+    // For a single query, `Query::pool()` selects the pool mid-chain.
+    let _count = orm::table("users").pool(pool).count().await?;
 
-    orm::execute_script_with(
-        pool,
+    db.execute("CREATE TABLE IF NOT EXISTS a (id INTEGER)").await?;
+
+    db.execute_script(
         "CREATE TABLE IF NOT EXISTS b (id INTEGER);
          CREATE TABLE IF NOT EXISTS c (id INTEGER);",
     )
     .await?;
 
-    let _id = orm::transaction_with(pool, async |tx| {
+    let _id = db.transaction(async |tx| {
         tx.table("users").set("name", "Alice").insert().await
     })
     .await?;
@@ -348,6 +351,8 @@ async fn examples(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
     Ok(())
 }
 ```
+
+`orm::pool(&pool)` is the explicit-pool counterpart of `table`, `execute`, `execute_script` and `transaction`. The older `table_with()`, `execute_with()`, `execute_script_with()`, `transaction_with()` and `Tx::begin_with()` still work but are deprecated.
 
 ## 4. sqlx vs. sqlx-orm
 

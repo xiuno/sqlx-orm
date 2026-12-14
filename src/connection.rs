@@ -52,6 +52,18 @@ pub fn set_global(pool: Pool) -> Option<Pool> {
         .replace(pool)
 }
 
+/// Returns a clone of the current global pool, or `None` if [`set_global`] was
+/// never called.
+///
+/// Used when a query is created, so that creating a query without a pool does
+/// not panic; the panic (if any) is deferred to the terminal method, which can
+/// say which pool is missing and how to supply one.
+pub(crate) fn try_get_pool() -> Option<Pool> {
+    POOL.read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
 /// Returns a clone of the current global pool.
 ///
 /// Cloning a pool is cheap: it only increments an internal `Arc`.
@@ -70,13 +82,17 @@ pub fn get_pool() -> Pool {
 /// Execute a single SQL statement on the global pool.
 ///
 /// Returns the number of affected rows. Use [`execute_script`] for multiple
-/// statements, or [`execute_with`] to pass a pool explicitly.
+/// statements, or [`crate::Db::execute`] to pass a pool explicitly.
 ///
 /// Never build the statement from untrusted input.
 pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
-    let pool = get_pool();
+    execute_on(&get_pool(), sql).await
+}
+
+/// Execute a single SQL statement on `pool`.
+pub(crate) async fn execute_on(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
     sqlx::query(sql)
-        .execute(&pool)
+        .execute(pool)
         .await
         .map(|r| r.rows_affected())
         .map_err(|e| SqlxOrmError::new(e, sql))
@@ -84,34 +100,41 @@ pub async fn execute(sql: &str) -> Result<u64, SqlxOrmError> {
 
 /// Execute a single SQL statement on the given pool.
 ///
-/// Like [`execute`], but does not use the global pool.
+/// Deprecated: use [`pool`](crate::pool) instead, e.g.
+/// `orm::pool(&pool).execute(sql)`.
+#[deprecated(since = "0.8.4", note = "use `pool(&pool).execute(sql)` instead")]
 pub async fn execute_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
-    sqlx::query(sql)
-        .execute(pool)
-        .await
-        .map(|r| r.rows_affected())
-        .map_err(|e| SqlxOrmError::new(e, sql))
+    execute_on(pool, sql).await
 }
 
 /// Execute one or more SQL statements on the global pool.
 ///
 /// The script is **not** wrapped in a transaction. Add `BEGIN; ... COMMIT;`
-/// yourself if the whole script must be atomic. Use [`execute_script_with`] to
+/// yourself if the whole script must be atomic. Use [`crate::Db::execute_script`] to
 /// pass a pool explicitly.
 ///
 /// Like [`execute`], the script is treated as trusted SQL.
 pub async fn execute_script(sql: &str) -> Result<u64, SqlxOrmError> {
-    let pool = get_pool();
-    execute_script_with(&pool, sql).await
+    execute_script_on(&get_pool(), sql).await
 }
 
-/// Execute one or more SQL statements on the given pool.
-///
-/// Like [`execute_script`], but does not use the global pool.
-pub async fn execute_script_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
+/// Execute one or more SQL statements on `pool`.
+pub(crate) async fn execute_script_on(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
     sqlx::raw_sql(sql)
         .execute(pool)
         .await
         .map(|r| r.rows_affected())
         .map_err(|e| SqlxOrmError::new(e, sql))
+}
+
+/// Execute one or more SQL statements on the given pool.
+///
+/// Deprecated: use [`pool`](crate::pool) instead, e.g.
+/// `orm::pool(&pool).execute_script(sql)`.
+#[deprecated(
+    since = "0.8.4",
+    note = "use `pool(&pool).execute_script(sql)` instead"
+)]
+pub async fn execute_script_with(pool: &Pool, sql: &str) -> Result<u64, SqlxOrmError> {
+    execute_script_on(pool, sql).await
 }

@@ -5,23 +5,25 @@ use sqlx_orm::sqlx::error::ErrorKind;
 #[tokio::test]
 async fn unique_violation_kind() {
     let pool = orm::connect("sqlite::memory:").await.unwrap();
-    orm::execute_with(
-        &pool,
-        "CREATE TABLE users (
+    orm::pool(&pool)
+        .execute(
+            "CREATE TABLE users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT NOT NULL UNIQUE
         )",
-    )
-    .await
-    .unwrap();
+        )
+        .await
+        .unwrap();
 
-    orm::table_with(&pool, "users")
+    orm::pool(&pool)
+        .table("users")
         .set("email", "alice@example.com")
         .insert()
         .await
         .unwrap();
 
-    let err = orm::table_with(&pool, "users")
+    let err = orm::pool(&pool)
+        .table("users")
         .set("email", "alice@example.com")
         .insert()
         .await

@@ -6,6 +6,7 @@ mod helper;
 #[cfg(test)]
 mod tests {
     use crate::helper;
+    use sqlx_orm as orm;
     use sqlx_orm::*;
 
     const SCHEMA: &[&str] = &[
@@ -29,24 +30,25 @@ mod tests {
     #[tokio::test]
     async fn test_transaction_commit() {
         let pool = test_pool().await;
-        let user_id = transaction_with(&pool, async |tx| {
-            let id = tx
-                .table("users")
-                .set("name", "Alice")
-                .set("balance", 1000)
-                .insert()
-                .await?;
+        let user_id = orm::pool(&pool)
+            .transaction(async |tx| {
+                let id = tx
+                    .table("users")
+                    .set("name", "Alice")
+                    .set("balance", 1000)
+                    .insert()
+                    .await?;
 
-            tx.table("orders")
-                .set("user_id", id)
-                .set("amount", 100)
-                .insert()
-                .await?;
+                tx.table("orders")
+                    .set("user_id", id)
+                    .set("amount", 100)
+                    .insert()
+                    .await?;
 
-            Ok(id)
-        })
-        .await
-        .unwrap();
+                Ok(id)
+            })
+            .await
+            .unwrap();
 
         assert!(user_id > 0);
 
@@ -58,7 +60,8 @@ mod tests {
             balance: i64,
         }
 
-        let user: Option<User> = table_with(&pool, "users")
+        let user: Option<User> = orm::pool(&pool)
+            .table("users")
             .filter("id", user_id)
             .fetch_one()
             .await
@@ -76,7 +79,8 @@ mod tests {
             amount: i64,
         }
 
-        let orders: Vec<Order> = table_with(&pool, "orders")
+        let orders: Vec<Order> = orm::pool(&pool)
+            .table("orders")
             .filter("user_id", user_id)
             .fetch_all()
             .await
@@ -90,27 +94,28 @@ mod tests {
     async fn test_transaction_rollback() {
         let pool = test_pool().await;
 
-        let result = transaction_with(&pool, async |tx| {
-            let id = tx
-                .table("users")
-                .set("name", "Bob")
-                .set("balance", 500)
-                .insert()
-                .await?;
+        let result = orm::pool(&pool)
+            .transaction(async |tx| {
+                let id = tx
+                    .table("users")
+                    .set("name", "Bob")
+                    .set("balance", 500)
+                    .insert()
+                    .await?;
 
-            tx.table("non_existent_table")
-                .set("user_id", id)
-                .set("amount", 100)
-                .insert()
-                .await?;
+                tx.table("non_existent_table")
+                    .set("user_id", id)
+                    .set("amount", 100)
+                    .insert()
+                    .await?;
 
-            Ok(id)
-        })
-        .await;
+                Ok(id)
+            })
+            .await;
 
         assert!(result.is_err());
 
-        let count = table_with(&pool, "users").count().await.unwrap();
+        let count = orm::pool(&pool).table("users").count().await.unwrap();
         assert_eq!(count, 0);
     }
 
@@ -118,37 +123,40 @@ mod tests {
     async fn test_transaction_update() {
         let pool = test_pool().await;
 
-        let user_id = table_with(&pool, "users")
+        let user_id = orm::pool(&pool)
+            .table("users")
             .set("name", "Charlie")
             .set("balance", 1000)
             .insert()
             .await
             .unwrap();
 
-        transaction_with(&pool, async |tx| {
-            tx.table("users")
-                .filter("id", user_id)
-                .set("balance", 800)
-                .update()
-                .await?;
+        orm::pool(&pool)
+            .transaction(async |tx| {
+                tx.table("users")
+                    .filter("id", user_id)
+                    .set("balance", 800)
+                    .update()
+                    .await?;
 
-            tx.table("orders")
-                .set("user_id", user_id)
-                .set("amount", 200)
-                .insert()
-                .await?;
+                tx.table("orders")
+                    .set("user_id", user_id)
+                    .set("amount", 200)
+                    .insert()
+                    .await?;
 
-            Ok(())
-        })
-        .await
-        .unwrap();
+                Ok(())
+            })
+            .await
+            .unwrap();
 
         #[derive(sqlx::FromRow)]
         struct User {
             balance: i64,
         }
 
-        let user: Option<User> = table_with(&pool, "users")
+        let user: Option<User> = orm::pool(&pool)
+            .table("users")
             .filter("id", user_id)
             .fetch_one()
             .await
@@ -161,34 +169,36 @@ mod tests {
     async fn test_transaction_constraint_violation() {
         let pool = test_pool().await;
 
-        let user_id = table_with(&pool, "users")
+        let user_id = orm::pool(&pool)
+            .table("users")
             .set("name", "David")
             .set("balance", 1000)
             .insert()
             .await
             .unwrap();
 
-        let result = transaction_with(&pool, async |tx| {
-            sqlx::query(&format!(
-                "INSERT INTO users (id, name, balance) VALUES ({}, 'Eve', 500)",
-                user_id
-            ))
-            .execute(&mut **tx.raw())
-            .await?;
-
-            tx.table("orders")
-                .set("user_id", user_id)
-                .set("amount", 100)
-                .insert()
+        let result = orm::pool(&pool)
+            .transaction(async |tx| {
+                sqlx::query(&format!(
+                    "INSERT INTO users (id, name, balance) VALUES ({}, 'Eve', 500)",
+                    user_id
+                ))
+                .execute(&mut **tx.raw())
                 .await?;
 
-            Ok(())
-        })
-        .await;
+                tx.table("orders")
+                    .set("user_id", user_id)
+                    .set("amount", 100)
+                    .insert()
+                    .await?;
+
+                Ok(())
+            })
+            .await;
 
         assert!(result.is_err());
 
-        let count = table_with(&pool, "users").count().await.unwrap();
+        let count = orm::pool(&pool).table("users").count().await.unwrap();
         assert_eq!(count, 1);
     }
 

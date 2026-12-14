@@ -9,13 +9,13 @@
 //! ```rust
 //! # use sqlx_orm as orm;
 //! # async fn example(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
-//! let id = orm::table_with(pool, "users")
+//! let id = orm::pool(pool).table("users")
 //!     .set("name", "Alice")
 //!     .set("age", 25)
 //!     .insert()
 //!     .await?;
 //!
-//! let user = orm::table_with(pool, "users")
+//! let user = orm::pool(pool).table("users")
 //!     .filter("id", id)
 //!     .fetch_one::<User>()
 //!     .await?;
@@ -115,15 +115,23 @@
 //!
 //! | Task | Methods |
 //! | --- | --- |
-//! | Entry points | [`table`], [`table_with`], [`connect`], [`set_global`] |
+//! | Entry points | [`table`], [`pool`], [`Query::pool`], [`connect`], [`set_global`] |
+//! | Explicit pool | [`pool`] → [`Db::table`], [`Db::execute`], [`Db::execute_script`], [`Db::transaction`], [`Db::begin`] |
 //! | CRUD | [`Query::insert`], [`Query::insert_ignore`], [`Query::update`], [`Query::upsert`], [`Query::delete`], [`Query::count`], [`Query::fetch_one`], [`Query::fetch_all`] |
 //! | Filters | [`Query::filter`], [`Query::filter_op`], [`Query::filter_in`], [`Query::filter_null`], [`Query::filter_not_null`], [`Query::filter_expr`] |
 //! | Ordering | [`Query::order_by`], [`Query::limit`], [`Query::offset`] |
 //! | Raw SQL | [`execute`], [`execute_script`] |
-//! | Transactions | [`transaction`], [`transaction_with`], [`Tx`] |
+//! | Transactions | [`transaction`], [`Tx`], [`Db::transaction`], [`Db::begin`] |
 //!
-//! Methods that use the global pool have a `_with` variant taking `&Pool`, for
-//! example [`table_with`], [`execute_with`] and [`transaction_with`].
+//! The global functions and the [`pool`] handle mirror each other: use
+//! [`table`] / [`execute`] / [`transaction`] with the global pool, or
+//! `orm::pool(&pool)` followed by [`Db::table`] / [`Db::execute`] /
+//! [`Db::transaction`] for an explicit one.
+//!
+//! The older `table_with`, `execute_with`, `execute_script_with`,
+//! `transaction_with` and `Tx::begin_with` functions still work but are
+//! deprecated in favour of [`pool`]. A [`Query`] can also switch pools
+//! mid-chain with [`Query::pool`].
 //!
 //! ## Features
 //!
@@ -134,18 +142,25 @@
 //! backend-specific URLs and DDL.
 
 mod connection;
+mod db;
 mod db_types;
 mod error;
 mod query;
 mod transaction;
 mod types;
 
+// Re-exporting deprecated items is intentional: they stay part of the public
+// API during the deprecation window, and users of the old names must keep
+// compiling (with their own deprecation warning at the call site).
+#[allow(deprecated)]
 pub use connection::{
     connect, execute, execute_script, execute_script_with, execute_with, get_pool, set_global,
 };
+pub use db::Db;
 pub use db_types::{Arguments, ConnectOptions, Pool, PoolOptions, Row, Transaction};
 pub use error::SqlxOrmError;
 pub use query::Query;
+#[allow(deprecated)]
 pub use transaction::{Tx, TxQuery, transaction, transaction_with};
 pub use types::{IntoValue, NullType, Value};
 
@@ -157,15 +172,45 @@ pub use sqlx;
 
 /// Start a query on `table` using the global pool.
 ///
-/// # Panics
-///
-/// Panics if [`set_global`] has never been called. Use [`table_with`] to pass a
-/// pool explicitly.
+/// The global pool is captured when the query is created, so a later
+/// [`set_global`] does not move an already created query to the new pool.
+/// If no global pool is set, creation still succeeds; the terminal method
+/// panics instead, unless [`Query::pool`] supplies a pool first.
 pub fn table(table: &str) -> Query {
-    Query::table(table).with_pool(get_pool())
+    Query::table(table).use_global_pool()
 }
 
 /// Start a query on `table` using an explicit pool.
+///
+/// Deprecated: use [`pool`] instead, e.g. `orm::pool(&pool).table("users")`.
+#[deprecated(since = "0.8.4", note = "use `pool(&pool).table(table)` instead")]
 pub fn table_with(pool: &Pool, table: &str) -> Query {
-    Query::table(table).with_pool(pool.clone())
+    Query::table(table).pool(pool)
+}
+
+/// Bind every operation to `pool`.
+///
+/// The returned [`Db`] mirrors the global API: [`Db::table`] is the
+/// explicit-pool [`table`], [`Db::execute`] is [`execute`], [`Db::transaction`]
+/// is [`transaction`], and so on. Use it when several operations share one
+/// pool; use [`Query::pool`] to redirect a single query that was started
+/// with [`table`].
+///
+/// ```no_run
+/// # use sqlx_orm as orm;
+/// # async fn example(pool: &orm::Pool) -> Result<(), orm::SqlxOrmError> {
+/// let db = orm::pool(pool);
+///
+/// db.execute("CREATE TABLE IF NOT EXISTS logs (id INTEGER)").await?;
+/// let count = db.table("users").count().await?;
+/// db.transaction(async |tx| {
+///     tx.table("users").set("name", "Alice").insert().await?;
+///     Ok(())
+/// })
+/// .await?;
+/// # Ok(())
+/// # }
+/// ```
+pub fn pool(pool: &Pool) -> Db {
+    Db::new(pool)
 }
